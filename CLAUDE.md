@@ -93,9 +93,14 @@ matters — no module system):
    Protocol notes).
 2. **`lib/pm5-hid.js`** — `PM5HID`, an `EventTarget` subclass wrapping Web HID.
    Owns the CSAFE-over-USB protocol: builds/sends command frames (byte-stuffing,
-   XOR checksum), parses responses, and polls at 100 ms (a stroke frame every
-   tick, a full workout frame every 5th tick). Dispatches its data as `workout`
-   and `stroke` events. Also zero DOM dependencies. Its `pace` field
+   XOR checksum), parses responses, and polls at 100 ms. Dispatches its data
+   as `workout` and `stroke` events, and one-off device info (read at connect)
+   as the `connected` event's data. Also zero DOM dependencies. Framing,
+   parsing and the `HID_DECODERS` table are pure top-level functions, exported
+   for `test/pm5-hid.test.mjs` and the `internal-tools` hid-probe. The polling
+   schedule, the firmware quirks seen on real hardware, and which commands are
+   still unverified are in **`docs/hid.md`**. Read it before touching this
+   file. Its `pace` field
    (`CSAFE_GETPACE_CMD`, 0xA6) needs **no scaling** — the raw u16 is already
    whole seconds/500m (CSAFE spec Appendix B: pace display resolution is
    1 sec), unlike BLE's `currentPace`/`averagePace`, which really are a
@@ -131,9 +136,9 @@ matters — no module system):
      bundling every field into a single dispatch (see Protocol notes). HID
      synthesizes a single `workout` event per sample, since that's how the
      real USB protocol actually behaves (one polled frame, many chained
-     CSAFE commands, one combined response); HID has no caloric-burn-rate
-     field, only a cumulative `calories` total, so `calPerHour` goes
-     unmapped there.
+     CSAFE commands, one combined response). `calPerHour` stays unmapped
+     there: HID's `strokeCaloricBurnRate` (0xAA) comes on the `stroke`
+     event and is still unverified on hardware (see `docs/hid.md`).
    - **Raw events** (`events`/`loadEvents`, same pre-loaded-or-async
      shape) — used verbatim, no synthesis, since each entry already carries
      the real dispatched type/data. This is what a full-fidelity recording
@@ -184,17 +189,13 @@ matters — no module system):
    result `/1000m` instead of `/500m`. Every other field's printable ignores
    a second argument, so callers can pass it unconditionally
    (`pm5fields[k].printable(v, ergMachineType)`) without special-casing
-   pace. `ergMachineType` is BLE-only and only known for events that happen
-   to carry it — conveniently, BLE's additional-status bundles it alongside
+   pace. `ergMachineType` is only known for events that happen to carry it — conveniently, BLE's additional-status bundles it alongside
    `currentPace`/`averagePace` in the very same payload (see
    `_extractAdditionalStatus` in `pm5-ble.js`), so `event.data.ergMachineType`
-   is right there with no extra state to track; omit it (HID, or any BLE
-   event that doesn't carry it) and `pace` falls back to `/500m`. HID has no
-   equivalent query for machine type at all (`CSAFE_PM_GET_ERGMACHINETYPE`,
-   0xED, isn't in `pm5-hid.js`'s polled command set), so HID's own `pace`
-   field always shows `/500m` — a known gap, not a regression, left as a
-   TODO rather than risking an unverified change to HID's command framing
-   without real hardware to test against. A `typeof module` export shim at
+   is right there with no extra state to track; omit it (any event that
+   doesn't carry it) and `pace` falls back to `/500m`. HID gets the same
+   behaviour by sending `CSAFE_PM_GET_ERGMACHINETYPE` (0xED, via 0x7E) in
+   every frame that carries a pace. A `typeof module` export shim at
    the end lets the node tests import the maps; it is a no-op in the
    browser.
 5. **`ui/info-modal.js`/`ui/info-modal.css`** — the one shared DOM-touching
@@ -346,8 +347,13 @@ For a full-fidelity source: write a sibling module to
 - **HID (`pm5-hid.js`)**: CSAFE over HID report ID `0x02` with a 120-byte
   payload. Frames are bounded by `0xf1` (start) / `0xf2` (stop); bytes in
   `0xf0–0xf3` inside the payload are byte-stuffed, and a single XOR checksum byte
-  is appended before stuffing. PM-specific sub-commands are routed via
-  `SETUSERCFG1` (0x1a). See the Concept2 PM CSAFE Communication Definition (SDK).
+  is appended before stuffing. PM-specific sub-commands go through
+  `SETUSERCFG1` (0x1a) or `GETPMCFG`/`GETPMDATA` (0x7e/0x7f). See the
+  Concept2 PM CSAFE Communication Definition (SDK). Real-hardware quirks: a
+  frame stops at its first rejected command, and the 0x7e/0x7f length byte
+  is wrong unless the wrapper comes first. Details, and how to probe a
+  command without a browser, are in `docs/hid.md`. `docs/hid-live-test.md`
+  lists what still needs checking on a working erg.
 - **Mock (`pm5-mock.js`)**: not a protocol at all — it's a data replay engine.
   The interesting design point is the separation between the replay engine
   (a single flat raw-event list, transport/source-agnostic) and where that

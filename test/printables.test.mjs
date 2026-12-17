@@ -65,3 +65,10 @@ test('BLE additional status 3, logged workout and device-info keys have fields',
     assert.equal(pm5fields.batteryLevelPercent.printable(87), '87%');
     assert.equal(pm5fields.attMtu.printable(247), '247 bytes');
 });
+
+test('HID PM-specific formatters', () => {
+    assert.equal(pm5printables.rpm(1000), '1000 rpm');
+    assert.equal(pm5printables.percent(85), '85%');
+    assert.equal(pm5fields.restAverageHeartRate.printable(0), 'N/A');
+    assert.equal(pm5fields.targetPaceTime.printable(121), '2:01/500m');
+});
