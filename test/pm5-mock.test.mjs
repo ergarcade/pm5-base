@@ -65,18 +65,30 @@ test('_toBleAdditionalStrokeData omits undefined fields and only emits known pm5
     for (const k of Object.keys(withRate)) assert.ok(k in pm5fields, `missing key ${k}`);
 });
 
-test('_toHid omits undefined fields and only emits known pm5fields keys', () => {
-    const withHr    = PM5Mock._toHid({ t: 10, distance: 20, pace: 150, watts: 100, strokeRate: 24, heartRate: 142 });
-    const withoutHr = PM5Mock._toHid({ t: 0.7, distance: 2.4, pace: 163.3, watts: 80, strokeRate: undefined, heartRate: undefined });
+test('_toHidWorkout omits undefined fields and only emits known pm5fields keys', () => {
+    const withHr    = PM5Mock._toHidWorkout({ t: 10, distance: 20, pace: 150, watts: 100, strokeRate: 24, heartRate: 142 });
+    const withoutHr = PM5Mock._toHidWorkout({ t: 0.7, distance: 2.4, pace: 163.3, watts: 80, strokeRate: undefined, heartRate: undefined });
 
     assert.deepEqual(withHr, {
-        workoutState: 1, workTime: 10, workDistance: 20,
+        status: 5, workoutState: 1, workTime: 10, elapsedTime: 10, workDistance: 20, distance: 20,
         pace: 150, power: 100, cadence: 24, heartRate: 142,
     });
     assert.deepEqual(withoutHr, {
-        workoutState: 1, workTime: 0.7, workDistance: 2.4, pace: 163.3, power: 80,
+        status: 5, workoutState: 1, workTime: 0.7, elapsedTime: 0.7, workDistance: 2.4, distance: 2.4,
+        pace: 163.3, power: 80,
     });
     for (const k of Object.keys(withHr)) assert.ok(k in pm5fields, `missing key ${k}`);
+});
+
+test('_toHidStroke maps per-stroke fields, including calPerHour, and omits undefined ones', () => {
+    const full    = PM5Mock._toHidStroke({ t: 10, pace: 150, watts: 100, calPerHour: 576, strokeRate: 24 });
+    const partial = PM5Mock._toHidStroke({ t: 0.7, pace: 163.3, watts: 80, calPerHour: undefined, strokeRate: undefined });
+
+    assert.deepEqual(full, {
+        power: 100, strokePower: 100, currentPace: 150, strokeRate: 24, strokeCaloricBurnRate: 576,
+    });
+    assert.deepEqual(partial, { power: 80, strokePower: 80, currentPace: 163.3 });
+    for (const k of Object.keys(full)) assert.ok(k in pm5fields, `missing key ${k}`);
 });
 
 test('_toRawEvents flattens samples into ble-shaped raw events with t in ms', () => {
@@ -94,14 +106,14 @@ test('_toRawEvents flattens samples into ble-shaped raw events with t in ms', ()
     assert.deepEqual(events[2].data, PM5Mock._toBleAdditionalStrokeData(samples[0]));
 });
 
-test('_toRawEvents flattens samples into hid-shaped raw events, one per sample', () => {
-    const samples = [{ t: 1, distance: 5, pace: 150, watts: 100, strokeRate: 24, heartRate: 140 }];
+test('_toRawEvents flattens samples into hid-shaped raw events, a workout and a stroke per sample', () => {
+    const samples = [{ t: 1, distance: 5, pace: 150, watts: 100, calPerHour: 600, strokeRate: 24, heartRate: 140 }];
     const events = PM5Mock._toRawEvents(samples, 'hid');
 
-    assert.equal(events.length, 1);
-    assert.equal(events[0].type, 'workout');
-    assert.equal(events[0].t, 1000);
-    assert.deepEqual(events[0].data, PM5Mock._toHid(samples[0]));
+    assert.deepEqual(events.map(e => [e.t, e.type]), [[1000, 'workout'], [1000, 'stroke']]);
+    assert.deepEqual(events[0].data, PM5Mock._toHidWorkout(samples[0]));
+    assert.deepEqual(events[1].data, PM5Mock._toHidStroke(samples[0]));
+    assert.deepEqual(new PM5Mock({ samples, emulate: 'hid' }).MESSAGE_EVENTS, ['workout', 'stroke']);
 });
 
 test('PM5Mock replays samples end-to-end (regression: samples/loadSamples path after the raw-event refactor)', async () => {

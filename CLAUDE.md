@@ -124,7 +124,7 @@ matters — no module system):
      the raw event list by `_toRawEvents(samples, emulate)` (`emulate:
      'ble' | 'hid'`, default `'ble'`, since samples carry no transport info
      of their own). `_toBleGeneralStatus`/`_toBleAdditionalStatus`/
-     `_toBleAdditionalStrokeData`/`_toHid` map a sample to the same field
+     `_toBleAdditionalStrokeData`/`_toHidWorkout`/`_toHidStroke` map a sample to the same field
      keys `pm5fields` defines for the real transports, omitting keys whose
      value is `undefined` so nothing renders for missing HR/stroke-rate/
      caloric-burn-rate readings. For BLE, each sample synthesizes **three**
@@ -134,11 +134,12 @@ matters — no module system):
      (`elapsedTime`, `strokeCaloricBurnRate`) — mirroring how real hardware
      demuxes distinct sub-messages onto that one event type rather than
      bundling every field into a single dispatch (see Protocol notes). HID
-     synthesizes a single `workout` event per sample, since that's how the
-     real USB protocol actually behaves (one polled frame, many chained
-     CSAFE commands, one combined response). `calPerHour` stays unmapped
-     there: HID's `strokeCaloricBurnRate` (0xAA) comes on the `stroke`
-     event and is still unverified on hardware (see `docs/hid.md`).
+     synthesizes a `workout` and a `stroke` event per sample, the two
+     event types the real USB transport emits. `stroke` carries `power`,
+     `strokePower`, `currentPace`, `strokeRate` and `strokeCaloricBurnRate`
+     (from `calPerHour`), but no `strokeState`, since samples don't carry
+     one. Some of these are still unverified on real USB hardware (see
+     `docs/hid.md`).
    - **Raw events** (`events`/`loadEvents`, same pre-loaded-or-async
      shape) — used verbatim, no synthesis, since each entry already carries
      the real dispatched type/data. This is what a full-fidelity recording
@@ -257,7 +258,13 @@ matters — no module system):
    `connect()` / `disconnect()` / `connected()`, lifecycle events
    `connecting` / `connected` (data = monitor info) / `disconnected`, and a
    `MESSAGE_EVENTS` list of their data event types — so app.js has no
-   per-transport branching. A `<select id="transport">` chooses Bluetooth, USB,
+   per-transport branching. `connected` data is shown twice. The header line
+   (`setMonitorInfo`, `#monitor-information`) shows only the short keys in
+   `INFO_LABELS`. A "Device" card (`renderDeviceCard`) shows every key that
+   has a `pm5fields` entry, using its label and printable (e.g. HID's
+   `displayUnits` shows "Pace", not 1). It keeps the last `connected` data in
+   `deviceInfo`, so the card is rebuilt when the split-metrics toggle clears
+   the cards. Zero values are shown; only empty ones are hidden. A `<select id="transport">` chooses Bluetooth, USB,
    or Mock; on Connect it builds the matching class (`TRANSPORTS` map), wires
    the lifecycle listeners, calls `connect()`, and on `connected` subscribes
    `cbMessage` to that transport's `MESSAGE_EVENTS` — read **instance-first,
@@ -350,7 +357,9 @@ For a full-fidelity source: write a sibling module to
   is appended before stuffing. PM-specific sub-commands go through
   `SETUSERCFG1` (0x1a) or `GETPMCFG`/`GETPMDATA` (0x7e/0x7f). See the
   Concept2 PM CSAFE Communication Definition (SDK). Real-hardware quirks: a
-  frame stops at its first rejected command, and the 0x7e/0x7f length byte
+  rejected command raises "Code 128" on the PM5's screen (so the frames send
+  only confirmed commands, pinned by a test), a frame stops at its first
+  rejected command, and the 0x7e/0x7f length byte
   is wrong unless the wrapper comes first. Details, and how to probe a
   command without a browser, are in `docs/hid.md`. `docs/hid-live-test.md`
   lists what still needs checking on a working erg.
@@ -369,4 +378,4 @@ For a full-fidelity source: write a sibling module to
   `pace`), so most keys coexist without collision. Only the five shared keys
   above are single entries; of those only `heartRate` needed reconciling.
   Mock doesn't introduce any new keys — it just replays BLE- or HID-shaped data
-  through `_toBle`/`_toHid`.
+  through `_toBle*`/`_toHid*`.

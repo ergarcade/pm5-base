@@ -25,7 +25,8 @@ const TRANSPORTS = {
     },
 };
 
-// Labels for the fields each transport reports in its `connected` event.
+// The `connected` fields short enough for the header line, with their short
+// labels. Everything the transport reports goes in the Device card.
 const INFO_LABELS = {
     model: 'Model', firmwareVersion: 'FW', serial: 'SN',
     firmwareRevision: 'FW', hardwareRevision: 'HW',
@@ -34,12 +35,24 @@ const INFO_LABELS = {
 };
 
 let monitor = null;
+let deviceInfo = null; // last `connected` data, so the Device card survives a layout toggle
+
+const hasValue = v => v !== undefined && v !== null && v !== '';
 
 const setMonitorInfo = (data) => {
     el('#monitor-information').textContent = Object.entries(data ?? {})
-        .filter(([, v]) => v)
-        .map(([k, v]) => `${INFO_LABELS[k] ?? k}: ${v}`)
+        .filter(([k, v]) => k in INFO_LABELS && hasValue(v))
+        .map(([k, v]) => `${INFO_LABELS[k]}: ${pm5fields[k]?.printable(v) ?? v}`)
         .join(' | ');
+};
+
+// One card for all device info, in either layout; it's not a metric.
+const renderDeviceCard = () => {
+    if (!deviceInfo) return;
+    const div = getOrCreateCard('device', 'Device');
+    for (const [k, v] of Object.entries(deviceInfo)) {
+        if (k in pm5fields && hasValue(v)) setField(div, k, v);
+    }
 };
 
 const cbConnecting = () => {
@@ -54,6 +67,8 @@ const cbConnected = (event) => {
     el('#connect').innerText = 'Disconnect';
     el('#connect').disabled = false;
     setMonitorInfo(event.data);
+    deviceInfo = event.data;
+    renderDeviceCard();
 
     // The GATT/HID link is up now, so it's safe to subscribe to this
     // transport's data events (BLE starts characteristic notifications here).
@@ -73,6 +88,7 @@ const cbDisconnected = () => {
     el('#mock-file').disabled = false;
     el('#monitor-information').textContent = '';
     monitor = null;
+    deviceInfo = null;
 };
 
 const getOrCreateCard = (id, title) => {
@@ -172,7 +188,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Switching card layout mid-session would otherwise leave stale cards
     // from the old layout alongside the new ones; clear and let the next
     // data event rebuild from scratch.
-    el('#split-metrics').addEventListener('change', () => el('#notifications').replaceChildren());
+    el('#split-metrics').addEventListener('change', () => {
+        el('#notifications').replaceChildren();
+        renderDeviceCard();
+    });
 
     el('#connect').addEventListener('click', () => {
         if (monitor?.connected()) {

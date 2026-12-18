@@ -95,7 +95,7 @@ test('hidDecode reads the recorded workout reply', () => {
 });
 
 test('hidDecode scales and orders multi-byte values (synthetic replies)', () => {
-    const d = HID_DECODERS;
+    const d = Object.fromEntries(Object.entries(HID_DECODERS).map(([k, [, decode]]) => [k, decode]));
     assert.deepEqual(d['a0']([1, 2, 3]), { workTime: 3723 });
     assert.ok(Math.abs(d['pm:a0']([0x10, 0x27, 0, 0, 0]).elapsedTime - 100) < 1e-9); // 10000 x 0.01 s, LSB-first
     assert.ok(Math.abs(d['pm:a3']([0xe8, 0x03, 0, 0, 0]).distance - 100) < 1e-9);    // 1000 x 0.1 m
@@ -111,6 +111,24 @@ test('hidDecode scales and orders multi-byte values (synthetic replies)', () => 
     near(s.driveLength, 1.4); near(s.peakDriveForce, 400); near(s.averageDriveForce, 200);
     near(s.workPerStroke, 100);
     assert.equal(s.strokeCount, 42);
+});
+
+test('hidDecode skips a reply shorter than its decoder needs, warning once per key', () => {
+    const warnings = [];
+    const warn = console.warn; console.warn = msg => warnings.push(msg);
+    try {
+        // 0x1A 0xA0 (work time) with 2 bytes instead of 5, next to a good 0x8E.
+        const short = { status: 1, cmds: new Map([['pm:a0', [1, 2]], ['pm:8e', [3]]]) };
+        assert.deepEqual(hidDecode(short), { intervalType: 3 });
+        assert.deepEqual(hidDecode(short), { intervalType: 3 });
+        assert.equal(warnings.length, 1);
+        assert.match(warnings[0], /pm:a0 reply is 2 bytes, expected at least 5/);
+    } finally { console.warn = warn; }
+});
+
+test('text replies and 0x94 decode at any non-empty length', () => {
+    assert.deepEqual(decode('11 7e 03 94 01 00'), { screenContentVersion: 0 });
+    assert.deepEqual(decode('01 94 03 34 33 30'), { serial: '430' });
 });
 
 // Reply data length of every command the frames send (spec, or as seen
@@ -132,7 +150,8 @@ const REPLY_LEN = {
     'pm:ca': 1, 'pm:cb': 1, 'pm:cc': 1, 'pm:cd': 4, 'pm:99': 6,
 };
 
-// Commands that answered on the PM5. The rest are unverified.
+// Commands that answered on the PM5. The rest are unverified and must not
+// be sent (see lib/pm5-hid.js "Request frames").
 const CONFIRMED = new Set([
     '91', '94', '92', '93', '9b', '9c', 'a4', 'ab', '70', 'a0', 'a1', 'a6', 'b4', 'a3', 'a7', 'b0',
     'pm:89', 'pm:8d', 'pm:bf', 'pm:c1', 'pm:8e', 'pm:9f', 'pm:a0', 'pm:a3', 'pm:cf', 'pm:c9', 'pm:6e',
@@ -177,30 +196,32 @@ test('every frame is decodable and its request and reply fit one 120-byte report
         for (const k of keys) {
             assert.ok(k in REPLY_LEN, `${name}: no reply length for ${k}`);
             assert.ok(k in HID_DECODERS, `${name}: no decoder for ${k}`);
+            assert.ok(REPLY_LEN[k] >= HID_DECODERS[k][0], `${name}: ${k} spec length below decoder minimum`);
         }
         // Leave room for start/stop flags and some byte-stuffing.
         assert.ok(size <= 110, `${name}: reply ${size} bytes`);
     }
 });
 
-test('in every frame, confirmed commands come before unverified ones', () => {
-    // The PM5 stops answering a frame at the first command it rejects.
+test('every frame sends only confirmed commands', () => {
+    // A rejected command raises "Code 128" on the PM5's screen.
     for (const [name, frame] of Object.entries(FRAMES)) {
-        const { keys } = analyse(frame);
-        const firstUnverified = keys.findIndex(k => !CONFIRMED.has(k));
-        if (firstUnverified < 0) continue;
-        const late = keys.slice(firstUnverified).filter(k => CONFIRMED.has(k));
-        assert.deepEqual(late, [], `${name}: confirmed after unverified`);
+        const unverified = analyse(frame).keys.filter(k => !CONFIRMED.has(k));
+        assert.deepEqual(unverified, [], `${name} sends unverified commands`);
     }
 });
 
-test('every key a polled frame can produce has a pm5fields entry', () => {
+test('errorValue (0x1A 0xC9) is LSB-first: the recorded reply reads 128, as on the PM5 screen', () => {
+    assert.deepEqual(decode('11 1a 04 c9 02 80 00'), { errorValue: 128 });
+});
+
+test('every decoder (sent or waiting for live verification) emits only pm5fields keys', () => {
     const { pm5fields } = createRequire(import.meta.url)('../lib/pm5-fields.js');
-    for (const frame of [HID_STROKE_FRAME, HID_WORKOUT_FRAME, ...HID_ROTATING_FRAMES]) {
-        for (const k of analyse(frame).keys) {
-            for (const field of Object.keys(HID_DECODERS[k](new Array(REPLY_LEN[k]).fill(0)))) {
-                assert.ok(field in pm5fields, `${k} -> ${field} missing from pm5fields`);
-            }
+    for (const [k, [, decode]] of Object.entries(HID_DECODERS)) {
+        assert.ok(k in REPLY_LEN, `no reply length for ${k}`);
+        assert.ok(REPLY_LEN[k] >= HID_DECODERS[k][0], `${k} spec length below decoder minimum`);
+        for (const field of Object.keys(decode(new Array(REPLY_LEN[k]).fill(0)))) {
+            assert.ok(field in pm5fields, `${k} -> ${field} missing from pm5fields`);
         }
     }
 });

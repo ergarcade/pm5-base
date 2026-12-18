@@ -112,10 +112,11 @@ service and names starting with "PM5", so that case is handled.
 Requires Chrome or Edge (Web HID isn't supported in Firefox/Safari) and the
 PM5 connected by USB. Reads device info once at connect (firmware, serial,
 HW address, machine type, …) and passes it as the `connected` event's data.
-Then it polls every 100 ms and emits two event types: `stroke` (power,
-stroke state, flywheel and per-stroke values) and `workout` (time,
-distance, pace, totals, splits, rest, heart rate and state, spread over a
-few frames that take turns). Field names match BLE's where the quantity is
+Then it polls every 100 ms and emits two event types: `stroke` (power and
+stroke state) and `workout` (time, distance, pace, intervals, drag factor,
+machine type, stroke stats and more). It sends only commands confirmed on
+real hardware, because a PM5 shows an error for any command it rejects.
+More fields are waiting on verification during a live workout. Field names match BLE's where the quantity is
 the same. Protocol notes and hardware findings are in
 [`docs/hid.md`](docs/hid.md).
 

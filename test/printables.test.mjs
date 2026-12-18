@@ -72,3 +72,38 @@ test('HID PM-specific formatters', () => {
     assert.equal(pm5fields.restAverageHeartRate.printable(0), 'N/A');
     assert.equal(pm5fields.targetPaceTime.printable(121), '2:01/500m');
 });
+
+test('Appendix A enum labels for HID PM-specific fields', () => {
+    assert.equal(pm5printables.operationalState(2), 'Workout');
+    assert.equal(pm5printables.operationalState(100), 'Drag factor calibration');
+    assert.equal(pm5printables.strokeRateState(3), 'Decreasing');
+    assert.equal(pm5printables.screenType(1), 'Workout');
+    assert.equal(pm5printables.screenStatus(2), 'In progress');
+    assert.equal(pm5printables.statusType(6), 'Flywheel');
+    assert.equal(pm5printables.hrmStatus(2), 'Paired');
+    assert.equal(pm5printables.displayType(0), 'Standard');
+    assert.equal(pm5printables.displayUnits(1), 'Pace');
+    assert.equal(pm5printables.cpuTickRate(4), '128 ticks/s');
+    assert.equal(pm5printables.dfCalibrationVerified(1), 'Yes');
+    for (const f of ['operationalState', 'strokeRateState', 'screenType', 'screenStatus', 'statusType',
+                     'hrmStatus', 'displayType', 'displayUnits', 'cpuTickRate', 'dfCalibrationVerified']) {
+        assert.equal(pm5printables[f](999), 'unknown', f);
+    }
+    assert.equal(pm5fields.extendedHrmStatus.printable(1), 'Discovery');
+});
+
+test('workoutType and ergMachineType cover the spec\'s full enums', () => {
+    assert.equal(pm5printables.workoutType(13), 'Fixed watt-min, interval');
+    assert.equal(pm5printables.ergMachineType(226), 'Multi-erg bike');
+    assert.equal(pm5printables.ergMachineType(208), ''); // not a machine type (the old 'Num' entry)
+});
+
+test('every transport\'s connected (device info) keys have a pm5fields entry', () => {
+    const keys = [
+        'model', 'firmwareVersion', 'serial',                                       // HID, Mock
+        'serialNumber', 'hardwareRevision', 'firmwareRevision', 'manufacturerName', // BLE
+    ];
+    for (const k of keys) assert.ok(k in pm5fields, `missing ${k}`);
+    assert.equal(pm5fields.csafeUnits.printable(1), 'Imperial');
+    assert.equal(pm5fields.odometer.printable(1234), (1234).toLocaleString() + 'm');
+});

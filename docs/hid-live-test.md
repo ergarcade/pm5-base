@@ -3,7 +3,13 @@
 Do this before merging the issue #19 PR. Everything below is implemented
 from the spec, but the PM5 used so far wasn't attached to an erg, so it
 rejected these commands or answered with zeros. In the code, each item is a
-`TODO(live)` or an "unverified" section in `lib/pm5-hid.js`.
+`TODO(live)` or an "unverified" section in `lib/pm5-hid.js`. Unverified
+commands aren't sent by the transport yet, so they must be checked with the
+probe.
+
+**Every rejected command shows "Code 128-37" on the PM5.** Press Continue to
+clear it. Probe unverified commands one per frame, so a rejection is easy to
+pin down, and read `1a 01 c9` (error value) afterwards: 128 means rejected.
 
 ## Setup
 
@@ -15,8 +21,8 @@ rejected these commands or answered with zeros. In the code, each item is a
    rowing, unless it says otherwise.
 4. For an end-to-end check, open `example/` and connect with USB.
 
-If a command is still rejected (the reply is just the status byte, with bit
-0x10 set) while rowing, take it out of its frame and untick it on the issue.
+If a command is still rejected while rowing (no reply data, and the error
+value reads 128), leave it out and note it on the issue.
 
 ## Units and byte order of commands that already answer
 
@@ -56,8 +62,9 @@ right, then confirm the frame decodes in the example app.
 ## Afterwards
 
 - Move each verified decoder from "unverified" to "route confirmed" in
-  `lib/pm5-hid.js`, and its key into `CONFIRMED` in
-  `test/pm5-hid.test.mjs`.
+  `lib/pm5-hid.js`, add it to the frame `docs/hid.md` names, and add its key
+  to `CONFIRMED` in `test/pm5-hid.test.mjs`.
+- Connect in the example over USB and check the PM5 shows no error.
 - Save a non-zero reply for each group as a recorded fixture in the test.
 - Note the PM5 hardware and firmware in `docs/hid.md`.
 - Untick "(values unverified)" on issue #19.
