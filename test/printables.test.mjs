@@ -107,3 +107,15 @@ test('every transport\'s connected (device info) keys have a pm5fields entry', (
     assert.equal(pm5fields.csafeUnits.printable(1), 'Imperial');
     assert.equal(pm5fields.odometer.printable(1234), (1234).toLocaleString() + 'm');
 });
+
+test('no key is defined twice in pm5printables or pm5fields (the later copy would silently win)', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const src = await readFile(new URL('../lib/pm5-fields.js', import.meta.url), 'utf8');
+    for (const name of ['pm5printables', 'pm5fields']) {
+        const start = src.indexOf(`const ${name} = {`);
+        const body = src.slice(start, src.indexOf('\n};', start));
+        const keys = [...body.matchAll(/^    (\w+)\s*(?::|\()/gm)].map(m => m[1]);
+        const dupes = keys.filter((k, i) => keys.indexOf(k) !== i);
+        assert.deepEqual(dupes, [], `${name} defines ${dupes.join(', ')} twice`);
+    }
+});
