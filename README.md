@@ -77,7 +77,13 @@ every rowing sub-message onto a single characteristic.
 const monitor = new PM5();
 monitor.addEventListener('multiplexed-information', e => console.log(e.data));
 await monitor.connect(); // prompts the Bluetooth device picker
+await monitor.setStatusRate(3); // optional: status every 100 ms instead of 500 ms
 ```
+
+The `connected` data has the device info (serial, revisions, model, machine
+type, MTU), whatever the firmware supports. Firmware 172+ also sends
+additional status 3 (operational state, battery, watt-minutes) and a
+logged-workout summary. See [docs/ble.md](docs/ble.md).
 
 **Known issue: reconnecting after a disconnect can hang.** On some
 laptops/OS Bluetooth stacks (reported on Windows, also seen on macOS),
@@ -93,6 +99,13 @@ Bluetooth settings, remove/forget that stray device entry, then reconnect
 from the app.
 
 [gatt-connect-hang]: https://github.com/GoogleChrome/samples/issues/668
+
+**If the PM5 doesn't appear in the device picker:** it advertises to only
+one connection at a time, so disconnect anything else using it (another
+tab, `chrome://bluetooth-internals`, a phone app such as ErgData). Newer
+firmware may advertise the standard fitness-machine service instead of
+Concept2's discovery service; `connect()` also matches the device-info
+service and names starting with "PM5", so that case is handled.
 
 ### `PM5HID` — USB (`lib/pm5-hid.js`)
 

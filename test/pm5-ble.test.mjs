@@ -25,3 +25,157 @@ test('withTimeout propagates the inner promise rejection when it rejects first',
         { message: 'device error' }
     );
 });
+
+// Decoders and device-info reads, driven with hand-built payloads laid out as
+// the spec (v0.31) describes. No Bluetooth needed.
+const { PM5 } = createRequire(import.meta.url)('../lib/pm5-ble.js');
+const ev = bytes => ({ target: { value: new DataView(Uint8Array.from(bytes).buffer) } });
+const pm5 = new PM5();
+
+// operational state 1, verified 1, screen 0x0102, last error 128, calibration 0 0 0,
+// game 2, score 300, [battery 87], total 70000 Wm, split 1000 Wm
+const STATUS3_HEAD = [1, 1, 0x02, 0x01, 0x80, 0x00, 0, 0, 0, 2, 0x2c, 0x01];
+const STATUS3_TAIL = [0x70, 0x11, 0x01, 0xe8, 0x03, 0x00];
+const STATUS3 = {
+    operationalState: 1, workoutVerificationState: 1, screenNumber: 0x0102, lastError: 128,
+    calibrationMode: 0, calibrationState: 0, calibrationStatus: 0, gameId: 2, gameScore: 300,
+    totalWattMinutes: 70000, splitWattMinutes: 1000,
+};
+
+test('additional status 3: the 19-byte characteristic carries battery, multiplexed (18 bytes) does not', () => {
+    assert.deepEqual(pm5._extractAdditionalStatus3(ev([...STATUS3_HEAD, 87, ...STATUS3_TAIL])),
+        { ...STATUS3, batteryLevelPercent: 87 });
+    assert.deepEqual(pm5._extractAdditionalStatus3(ev([0x3e, ...STATUS3_HEAD, ...STATUS3_TAIL]), true), STATUS3);
+    // A pre-2025 characteristic without the battery byte decodes the same way.
+    assert.deepEqual(pm5._extractAdditionalStatus3(ev([...STATUS3_HEAD, ...STATUS3_TAIL])), STATUS3);
+});
+
+test('logged workout: hash as MSB-first hex, 32-bit log address unsigned', () => {
+    const body = [0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01, 0x00, 0x00, 0x00, 0x80, 0x34, 0x12, 193];
+    const want = { workoutHash: '0123456789abcdef', internalLogAddress: 0x80000000, workoutSize: 0x1234, ergMachineType: 193 };
+    assert.deepEqual(pm5._extractLoggedWorkout(ev(body)), want);
+    assert.deepEqual(pm5._extractLoggedWorkout(ev([0x3f, ...body]), true), want);
+});
+
+test('additional split/interval data 2: split watt-minutes, both forms', () => {
+    assert.deepEqual(pm5._extractAdditionalSplitIntervalData2(ev([0xe8, 0x03, 0x00])), { splitWattMinutes: 1000 });
+    assert.deepEqual(pm5._extractAdditionalSplitIntervalData2(ev([0x42, 0xe8, 0x03, 0x00]), true), { splitWattMinutes: 1000 });
+});
+
+test('the new notifications are wired to named events and the multiplexed demux', () => {
+    assert.equal(PM5._multiplexedHandlers[0x3e], '_cbAdditionalStatus3');
+    assert.equal(PM5._multiplexedHandlers[0x3f], '_cbLoggedWorkout');
+    assert.equal(PM5._multiplexedHandlers[0x42], '_cbAdditionalSplitIntervalData2');
+    for (const t of ['additional-status3', 'logged-workout', 'additional-split-interval-data2'])
+        assert.ok(t in PM5._characteristicHandlers, t);
+});
+
+// A PM5 whose characteristics answer from `values` (by UUID suffix), and
+// reject for anything missing, like older firmware.
+function stubbed(values) {
+    const m = new PM5();
+    m._getCharacteristic = async ch => {
+        const v = values[ch.id.slice(4, 8)];
+        if (!v) throw new Error('not found');
+        return { readValue: async () => new DataView(Uint8Array.from(v).buffer), writeValueWithResponse: async b => { m.written = [...b]; } };
+    };
+    return m;
+}
+const text = s => [...new TextEncoder().encode(s)];
+
+test('getMonitorInformation keeps every read that works and drops missing ones', async () => {
+    const m = stubbed({
+        '0012': text('430501610'), '0013': text('613'), '0014': text('178'), '0015': text('Concept2\0\0\0\0\0\0\0\0'),
+        '0011': text('PM5\0\0\0\0\0\0\0\0\0\0\0\0\0'), '0016': [0], '0017': [247, 0], // no 0x0018
+    });
+    assert.deepEqual(await m.getMonitorInformation(), {
+        serialNumber: '430501610', hardwareRevision: '613', firmwareRevision: '178', manufacturerName: 'Concept2',
+        modelNumber: 'PM5', ergMachineType: 0, attMtu: 247,
+    });
+});
+
+test('setStatusRate writes one byte, rejects anything but 0-3; getStatusRate reads it', async () => {
+    const m = stubbed({ '0034': [3] });
+    await m.setStatusRate(3);
+    assert.deepEqual(m.written, [3]);
+    assert.equal(await m.getStatusRate(), 3);
+    for (const bad of [4, -1, 1.5, '3']) await assert.rejects(m.setStatusRate(bad), RangeError);
+});
+
+test('additional status 3 recorded from a PM5 (firmware 178.069, idle): both forms carry 19 data bytes', () => {
+    const want = { operationalState: 1, workoutVerificationState: 1, screenNumber: 301, lastError: 0, calibrationMode: 0,
+        calibrationState: 0, calibrationStatus: 0, gameId: 0, gameScore: 0, totalWattMinutes: 0, splitWattMinutes: 0,
+        batteryLevelPercent: 0 };
+    const body = [0x01, 0x01, 0x2d, 0x01, ...Array(15).fill(0)];
+    assert.deepEqual(pm5._extractAdditionalStatus3(ev(body)), want);
+    assert.deepEqual(pm5._extractAdditionalStatus3(ev([0x3e, ...body]), true), want);
+});
+
+// Counts notification setup/teardown per characteristic, with the GATT link stubbed up.
+function counted() {
+    const m = new PM5();
+    m.calls = [];
+    m.connected = () => true;
+    m._setupCharacteristicValueListener = async ch => { m.calls.push(['start', ch.id.slice(4, 8)]); };
+    m._teardownCharacteristicValueListener = async ch => { m.calls.push(['stop', ch.id.slice(4, 8)]); };
+    return m;
+}
+
+test('notifications start for the first listener and stop after the last, not per listener', async () => {
+    const m = counted();
+    const a = () => {}, b = () => {};
+    await m.addEventListener('multiplexed-information', a);
+    await m.addEventListener('multiplexed-information', b);
+    await m.addEventListener('multiplexed-information', a); // same callback again: no-op
+    assert.deepEqual(m.calls, [['start', '0080']]);
+    await m.removeEventListener('multiplexed-information', a);
+    assert.deepEqual(m.calls, [['start', '0080']]);         // b still listening
+    await m.removeEventListener('multiplexed-information', a); // already gone: no-op
+    await m.removeEventListener('multiplexed-information', b);
+    assert.deepEqual(m.calls, [['start', '0080'], ['stop', '0080']]);
+});
+
+test('lifecycle events touch no characteristic; types are counted separately', async () => {
+    const m = counted();
+    const a = () => {};
+    m.addEventListener('connected', a);
+    m.removeEventListener('connected', a);
+    await m.addEventListener('general-status', a);
+    await m.addEventListener('stroke-data', a);
+    assert.deepEqual(m.calls, [['start', '0031'], ['start', '0035']]);
+});
+
+test('after a disconnect, the next listener starts notifications again', async () => {
+    const m = counted();
+    const a = () => {};
+    await m.addEventListener('multiplexed-information', a);
+    m._typeListeners.clear(); // what the gattserverdisconnected handler does
+    await m.addEventListener('multiplexed-information', a);
+    assert.deepEqual(m.calls, [['start', '0080'], ['start', '0080']]);
+});
+
+test('a start that fails forgets its listener, so the next add retries', async () => {
+    const m = counted();
+    let fail = true;
+    m._setupCharacteristicValueListener = async () => { m.calls.push('start'); if (fail) throw new Error('no GATT'); };
+    const a = () => {};
+    await assert.rejects(m.addEventListener('multiplexed-information', a), /no GATT/);
+    fail = false;
+    await m.addEventListener('multiplexed-information', a);
+    assert.deepEqual(m.calls, ['start', 'start']);
+});
+
+test('a remove right after an add stops only once the start has finished', async () => {
+    const m = counted();
+    let release;
+    m._setupCharacteristicValueListener = () => new Promise(r => { release = () => { m.calls.push('start'); r(); }; });
+    m._teardownCharacteristicValueListener = async () => { m.calls.push('stop'); };
+    const a = () => {};
+    const added = m.addEventListener('multiplexed-information', a);
+    const removed = m.removeEventListener('multiplexed-information', a);
+    await new Promise(setImmediate);
+    assert.deepEqual(m.calls, []); // the stop waits for the pending start
+    release();
+    await Promise.all([added, removed]);
+    assert.deepEqual(m.calls, ['start', 'stop']);
+});

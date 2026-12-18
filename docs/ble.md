@@ -1,0 +1,76 @@
+# BLE transport: characteristics and hardware notes
+
+What `lib/pm5-ble.js` reads from a PM5 over Web Bluetooth beyond the
+original rowing notifications, and what real hardware showed. Byte layouts
+come from the Concept2 PM CSAFE Communication Definition (`docs/csafe-spec.txt`,
+v0.31), which includes the BLE attribute tables.
+
+## Device info (read once, at connect)
+
+`getMonitorInformation()` reads these and puts them in the `connected` data.
+It uses `Promise.allSettled`, so a characteristic the firmware lacks only
+drops its own key.
+
+| UUID | Key | Notes |
+|---|---|---|
+| 0x0011 | `modelNumber` | string, NUL-padded ("PM5"); firmware 150+ |
+| 0x0012 | `serialNumber` | string |
+| 0x0013 | `hardwareRevision` | string |
+| 0x0014 | `firmwareRevision` | string, e.g. `8200-000372-178.069` |
+| 0x0015 | `manufacturerName` | string, NUL-padded |
+| 0x0016 | `ergMachineType` | 1 byte, same enum as elsewhere; firmware 150+ |
+| 0x0017 | `attMtu` | u16 LSB-first, 23–512; firmware 168.050+ |
+| 0x0018 | `llDle` | u16 LSB-first, 27–251; firmware 168.050+ |
+
+## Status sample rate (0x0034)
+
+`setStatusRate(rate)` writes how often general and additional status
+notify: 0 = 1 s, 1 = 500 ms (the PM's default), 2 = 250 ms, 3 = 100 ms.
+`getStatusRate()` reads it back. These aren't part of the shared transport
+interface, so call them as `monitor.setStatusRate?.(3)`.
+
+## Notifications added for #20
+
+| UUID | Event (direct) | Multiplexed id | Firmware |
+|---|---|---|---|
+| 0x003E additional status 3 | `additional-status3` | 0x3E | 172+ |
+| 0x003F logged workout | `logged-workout` | 0x3F | 172+ |
+| 0x0042 additional split/interval data 2 | `additional-split-interval-data2` | 0x42 | 178.30+ per spec |
+
+- **0x3E:** operational state, workout verification, screen number, last
+  error, BikeErg calibration mode/state/status, game id and score, battery %
+  (when present), total and split watt-minutes. The battery byte was added
+  in a 2025 spec revision. The spec's multiplexed table still shows 18
+  bytes without it, but firmware 178 sends 19 data bytes in both forms. The
+  decoder reads battery only when the payload is long enough.
+- **0x3F:** the 8-byte workout hash comes out as a 16-character hex string
+  (most significant byte first), plus log address, log size and
+  `ergMachineType`. It's sent after a workout is logged.
+- **0x42:** split watt-minutes, sent at a split.
+
+## Hardware findings (PM5, firmware 8200-000372-178.069, idle, no erg)
+
+- **The PM5 may not advertise the discovery service (`ce060000`).** After a
+  power cycle it advertised FTMS (`0x1826`) and device info (`ce060010`)
+  instead, and its GATT table had no discovery service at all, so a chooser
+  filtered on `ce060000` alone stayed empty. `#openGatt()` also accepts the
+  device-info service or a name starting with "PM5" (advertised as
+  "PM5 430501610 Row").
+
+- All eight device-info reads answer: model `PM5`, MTU 247, DLE 251,
+  machine type 0.
+- `setStatusRate(3)` takes effect at once (status messages went from about
+  10 to 44 in 3 s) and reads back as 3. The rate starts at 1.
+- The rowing service lists 0x003E, 0x003F and 0x0042, and also **0x0043**,
+  which the spec doesn't define. It's notify-only and silent while idle.
+- 0x3E arrives multiplexed about every 500 ms while idle. Recorded payload
+  (fixture in `test/pm5-ble.test.mjs`): operational state 1 (Ready),
+  verification 1, screen number 301, everything else 0. The field positions
+  after the screen number are unverified until a workout gives non-zero
+  values.
+- 0x3F and 0x42 need a logged workout and a split, so they're unverified.
+
+## Still unverified
+
+During a workout on an erg: 0x3E's last error, game, battery and
+watt-minute positions; 0x3F after a workout is logged; 0x42 at a split.
