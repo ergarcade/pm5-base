@@ -10,20 +10,21 @@ const el = sel => document.querySelector(sel);
 const TRANSPORTS = {
     bluetooth: { label: 'Bluetooth', build: () => new PM5(),    supported: () => !!navigator.bluetooth },
     usb:       { label: 'USB',       build: () => new PM5HID(), supported: () => !!navigator.hid },
-    mock:      {
-        label: 'Mock',
-        build: () => {
-            const file = el('#mock-file').files[0];
-            const source = !file
-                ? { loadSamples: () => csvSource.loadFromUrl('../lib/mock-data/concept2-result-44214428.csv') }
-                : file.name.endsWith('.json')
-                ? { loadEvents: () => eventsSource.loadFromFile(file) }
-                : { loadSamples: () => csvSource.loadFromFile(file) };
-            return new PM5Mock({ ...source, emulate: 'ble', speed: Number(el('#mock-speed').value), loop: true });
-        },
-        supported: () => true,
-    },
+    mock:      { label: 'Mock (Bluetooth)', build: () => buildMock('ble'), supported: () => true },
+    mockUsb:   { label: 'Mock (USB)',       build: () => buildMock('hid'), supported: () => true },
 };
+
+// `emulate` shapes reduced samples (CSV) like that transport's events. A JSON
+// recording already carries its own transport's events, so it ignores it.
+function buildMock(emulate) {
+    const file = el('#mock-file').files[0];
+    const source = !file
+        ? { loadSamples: () => csvSource.loadFromUrl('../lib/mock-data/concept2-result-44214428.csv') }
+        : file.name.endsWith('.json')
+        ? { loadEvents: () => eventsSource.loadFromFile(file) }
+        : { loadSamples: () => csvSource.loadFromFile(file) };
+    return new PM5Mock({ ...source, emulate, speed: Number(el('#mock-speed').value), loop: true });
+}
 
 // The `connected` fields short enough for the header line, with their short
 // labels. Everything the transport reports goes in the Device card.
@@ -175,7 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The speed control and file picker only apply to Mock.
     const syncMockControlsVisibility = () => {
-        const isMock = transportSel.value === 'mock';
+        const isMock = transportSel.value.startsWith('mock');
         speedSel.hidden = !isMock;
         fileSel.hidden = !isMock;
     };

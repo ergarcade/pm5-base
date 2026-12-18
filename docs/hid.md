@@ -108,4 +108,10 @@ using this file's framing code:
 
 ```
 node probe.mjs 7e 01 ed            # PM_GET_ERGMACHINETYPE via GETPMCFG
+node probe.mjs --verify stroke     # try each unverified stroke command
 ```
+
+`PM5HID` also warns once in the console (`hidProblem`) when a reply says the
+PM5 rejected a command (status bits 4–5 = 1, seen while its Code 128 is
+pending) or the error value is
+non-zero, so a bad command shows up off the PM5's screen too.

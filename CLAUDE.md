@@ -265,7 +265,8 @@ matters — no module system):
    `displayUnits` shows "Pace", not 1). It keeps the last `connected` data in
    `deviceInfo`, so the card is rebuilt when the split-metrics toggle clears
    the cards. Zero values are shown; only empty ones are hidden. A `<select id="transport">` chooses Bluetooth, USB,
-   or Mock; on Connect it builds the matching class (`TRANSPORTS` map), wires
+   Mock (Bluetooth) or Mock (USB), the two Mocks differing only in
+   `emulate` (`buildMock`); on Connect it builds the matching class (`TRANSPORTS` map), wires
    the lifecycle listeners, calls `connect()`, and on `connected` subscribes
    `cbMessage` to that transport's `MESSAGE_EVENTS` — read **instance-first,
    falling back to the static list** (`monitor.MESSAGE_EVENTS ??
@@ -358,7 +359,8 @@ For a full-fidelity source: write a sibling module to
   `SETUSERCFG1` (0x1a) or `GETPMCFG`/`GETPMDATA` (0x7e/0x7f). See the
   Concept2 PM CSAFE Communication Definition (SDK). Real-hardware quirks: a
   rejected command raises "Code 128" on the PM5's screen (so the frames send
-  only confirmed commands, pinned by a test), a frame stops at its first
+  only confirmed commands, pinned by a test, and `hidProblem` warns in the
+  console), a frame stops at its first
   rejected command, and the 0x7e/0x7f length byte
   is wrong unless the wrapper comes first. Details, and how to probe a
   command without a browser, are in `docs/hid.md`. `docs/hid-live-test.md`

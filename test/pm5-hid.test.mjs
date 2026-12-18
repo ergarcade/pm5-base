@@ -1,14 +1,16 @@
 // Pure-data checks for the HID transport's framing, parsing and decoding.
 // No hardware, no DOM. The "recorded" replies were captured from a PM5
 // (firmware 8200-000372-169) over USB with internal-tools' hid-probe, idle
-// and not attached to an erg, so every live value is zero.
+// and not attached to an erg, so every live value is zero. connect1 and
+// connect2 (status 0x11) were taken while those frames still ended in
+// commands the PM5 rejects, so its "Code 128" was pending.
 //   node --test test/pm5-hid.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const {
-    hidPaceSeconds, hidBuildFrame, hidParseFrame, hidParseResponse, hidDecode, HID_DECODERS,
+    hidPaceSeconds, hidBuildFrame, hidParseFrame, hidParseResponse, hidDecode, hidProblem, hidFirstKey, HID_DECODERS,
     HID_CONNECT_FRAMES, HID_STROKE_FRAME, HID_WORKOUT_FRAME, HID_ROTATING_FRAMES, hidErgNumberFrame,
 } = createRequire(import.meta.url)('../lib/pm5-hid.js');
 
@@ -224,4 +226,28 @@ test('every decoder (sent or waiting for live verification) emits only pm5fields
             assert.ok(field in pm5fields, `${k} -> ${field} missing from pm5fields`);
         }
     }
+});
+
+test('hidProblem flags a pending rejection and a non-zero error value, nothing else', () => {
+    const problem = hex => hidProblem(hidParseResponse(bytes(hex)));
+    // 0x11: read while a rejection's Code 128 was pending (bits 4-5 = 1).
+    assert.match(problem('11 1a 04 c9 02 00 00'), /rejected/);
+    assert.match(problem('01 1a 04 c9 02 80 00'), /error value 128/);
+    assert.equal(problem('01 1a 04 c9 02 00 00'), null);
+    assert.equal(problem(RECORDED.workout), null); // status 0x81: toggle bit only
+    assert.equal(hidProblem(null), null);
+});
+
+test('a 0x7E length byte that is already right (or corrupt) still parses, and never loops', { timeout: 1000 }, () => {
+    // 4 reply bytes precede the wrapper, but its length byte (3) is correct.
+    assert.deepEqual(hidParseResponse(bytes('01 91 02 aa bb 7e 03 ed 01 05')).cmds.get('pm:ed'), [5]);
+    // Length runs past the end of the payload.
+    assert.deepEqual(hidParseResponse(bytes('01 7e 09 ed 01')).cmds.get('pm:ed'), []);
+});
+
+test('hidFirstKey names the reply key a frame must contain', () => {
+    assert.equal(hidFirstKey(HID_CONNECT_FRAMES[0]), '91');
+    assert.equal(hidFirstKey(HID_CONNECT_FRAMES[1]), 'pm:80');
+    assert.equal(hidFirstKey(HID_STROKE_FRAME), 'b4');
+    assert.equal(hidFirstKey(hidErgNumberFrame(1)), 'pm:50');
 });
