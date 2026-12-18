@@ -84,6 +84,9 @@ events include `status`, the PM's CSAFE state.
 - **`GET_ERRORVALUE` (0xC9) through 0x1A is LSB-first,** as the 0x1A table
   says, though the proprietary table lists it MSB-first. `80 00` reads 128,
   matching the code on screen.
+- **Firmware 178 behaves the same.** After the PM5 was updated to
+  8200-000372-178.069, connect and polling were unchanged, and `--verify`
+  showed the same 60 commands rejected while idle.
 - **Commands that need a live workout:** about 60 PM gets were rejected by a
   PM5 that wasn't attached to an erg, both idle and during Just Row. Their
   decoders are written from the spec, but they aren't sent. See below.
