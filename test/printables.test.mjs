@@ -54,3 +54,14 @@ test('both transports\' keys are all present in the merged map', () => {
     for (const k of ['status', 'workTime', 'workDistance', 'pace', 'power', 'calories', 'cadence'])
         assert.ok(k in pm5fields, `missing HID key ${k}`);
 });
+
+test('BLE additional status 3, logged workout and device-info keys have fields', () => {
+    for (const k of ['operationalState', 'workoutVerificationState', 'screenNumber', 'lastError', 'calibrationMode',
+        'calibrationState', 'calibrationStatus', 'gameId', 'batteryLevelPercent', 'splitWattMinutes', 'workoutHash',
+        'internalLogAddress', 'workoutSize', 'modelNumber', 'attMtu', 'llDle', 'serialNumber'])
+        assert.ok(k in pm5fields, `missing ${k}`);
+    assert.equal(pm5printables.operationalState(10), 'Idle');
+    assert.equal(pm5printables.operationalState(99), 'unknown');
+    assert.equal(pm5fields.batteryLevelPercent.printable(87), '87%');
+    assert.equal(pm5fields.attMtu.printable(247), '247 bytes');
+});

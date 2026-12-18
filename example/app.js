@@ -30,6 +30,7 @@ const INFO_LABELS = {
     model: 'Model', firmwareVersion: 'FW', serial: 'SN',
     firmwareRevision: 'FW', hardwareRevision: 'HW',
     manufacturerName: 'MNF', serialNumber: 'SN',
+    modelNumber: 'Model', ergMachineType: 'Machine', attMtu: 'MTU', llDle: 'DLE',
 };
 
 let monitor = null;

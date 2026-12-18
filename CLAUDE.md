@@ -323,7 +323,10 @@ For a full-fidelity source: write a sibling module to
 ## Protocol notes worth knowing before touching the transport classes
 
 - **BLE (`pm5-ble.js`)**: byte layouts come from the Concept2 PM5 Bluetooth
-  Smart Communications Interface spec (v1.25). Each `_extract*` method's comment
+  Smart Communications Interface spec (v1.25), and for #20's additions
+  (device info 0x0011/0x0016–0x0018, `setStatusRate` on 0x0034, the 0x3E,
+  0x3F and 0x42 notifications) from `docs/csafe-spec.txt` v0.31. Their
+  firmware gates and hardware findings are in **`docs/ble.md`**. Each `_extract*` method's comment
   cross-references the equivalent CSAFE command. Non-multiplexed and multiplexed
   payloads for the same characteristic are **not** byte-identical — some fields
   shift or drop when multiplexed (see the `o`/`p`/`s` offset variables). When
