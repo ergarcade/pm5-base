@@ -37,7 +37,7 @@ test('pace defaults to /500m for a non-bike ergMachineType (e.g. rower, ski)', (
 });
 
 test('pace doubles the raw value and switches to /1000m for every bike ergMachineType', () => {
-    for (const bike of [192, 193, 194, 207]) {
+    for (const bike of [192, 193, 194, 207, 226]) {
         assert.equal(pm5printables.pace(125, bike), '4:10/1000m');
     }
 });

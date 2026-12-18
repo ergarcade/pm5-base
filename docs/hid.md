@@ -35,8 +35,9 @@ that the CSAFE spec (`docs/csafe-spec.txt`, see README) doesn't say.
 | Tick 0 of every 5 (every 500 ms) | `HID_WORKOUT_FRAME` | `workout` |
 | Tick 2 of every 5 | the next of `HID_ROTATING_FRAMES` (one frame for now: stroke stats and error value) | `workout` |
 
-A reply is a `stroke` event if it contains `pm:bf` (stroke state), which only
-the stroke frame asks for. Anything else is a `workout` event. `workout`
+A reply is a `stroke` event if it contains `pm:bf` (stroke state), or power
+(`b4`) without work time (`a0`), so a stroke reply cut short still counts
+(`hidEventType`). Anything else is a `workout` event. `workout`
 events include `status`, the PM's CSAFE state.
 
 `ergMachineType` (0xED) is sent in the workout frame, alongside pace, so
@@ -49,12 +50,25 @@ events include `status`, the PM's CSAFE state.
   and `GET_ERRORVALUE` (0xC9) reads 128. Bisected on hardware: 0x81
   (HW_VERSION) and 0xEC (FLYWHEELSPEED) each raise it on their own, and
   confirmed commands don't. This is why only confirmed commands are sent.
+- **The error screen can be turned off.** `SET_SCREENERRORMODE` (0x27, via
+  0x1A: `1a 03 27 01 00` off, `... 01 01` on) is accepted. Off, a rejection
+  shows nothing on screen, and reading the error value returns it once and
+  clears it. On, the value stays latched until Continue. Toggling the mode
+  shows nothing by itself. A run of `--verify` dismissed a Code 128 that was
+  already on screen. Once, pressing Continue while runs were toggling the
+  mode brought up "Code 0-37" (the cleared value); it went away with
+  Continue and wasn't reproduced. The probe's `--verify` turns the screen
+  off for its run. `PM5HID` leaves it on.
 - **The frame stops at the first rejected command.** The PM5 doesn't answer
-  that command or anything after it in the frame, and may set bit 0x10 in
-  the status byte.
+  that command or anything after it in the frame, and sets bit 0x10 in the
+  status byte of that frame's own reply (the spec says the next one's).
+  Through 0x1A, unsupported commands are ignored instead: the wrapper
+  answers with no data and nothing is raised.
 - **The 0x7E/0x7F length byte also counts the bytes before it.** It includes
   every reply byte before the wrapper (status excluded), so it's only right
-  when the wrapper comes first. `hidParseResponse` corrects for it. 0x1A's
+  when the wrapper comes first. `hidParseResponse` corrects for it, but keeps
+  the raw length when only that one spans whole sub-commands, in case a
+  firmware gets it right. 0x1A's
   length byte is right.
 - **Status byte:** bits 0–3 are the CSAFE state (1 Ready, 5 In Use, …),
   bits 4–5 are the frame status, and bit 7 is a toggle. `hidParseResponse`
@@ -112,6 +126,5 @@ node probe.mjs --verify stroke     # try each unverified stroke command
 ```
 
 `PM5HID` also warns once in the console (`hidProblem`) when a reply says the
-PM5 rejected a command (status bits 4–5 = 1, seen while its Code 128 is
-pending) or the error value is
+PM5 rejected a command (status bits 4–5 = 1) or the error value is
 non-zero, so a bad command shows up off the PM5's screen too.

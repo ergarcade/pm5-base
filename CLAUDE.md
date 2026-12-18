@@ -185,7 +185,7 @@ matters — no module system):
    Concept2's own BikeErg convention displays pace per 1000m, not 500m — a
    bike covers 500m too fast for that unit to be meaningful. So
    `pm5printables.pace(secs, ergMachineType)` takes an optional second
-   argument: given a bike `ergMachineType` (192/193/194/207 — see
+   argument: given a bike `ergMachineType` (192/193/194/207/226 — see
    `ergMachineType`'s own enum below), it doubles `secs` and labels the
    result `/1000m` instead of `/500m`. Every other field's printable ignores
    a second argument, so callers can pass it unconditionally

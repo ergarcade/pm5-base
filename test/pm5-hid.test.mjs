@@ -3,14 +3,14 @@
 // (firmware 8200-000372-169) over USB with internal-tools' hid-probe, idle
 // and not attached to an erg, so every live value is zero. connect1 and
 // connect2 (status 0x11) were taken while those frames still ended in
-// commands the PM5 rejects, so its "Code 128" was pending.
+// commands the PM5 rejects.
 //   node --test test/pm5-hid.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const {
-    hidPaceSeconds, hidBuildFrame, hidParseFrame, hidParseResponse, hidDecode, hidProblem, hidFirstKey, HID_DECODERS,
+    hidPaceSeconds, hidBuildFrame, hidParseFrame, hidParseResponse, hidDecode, hidProblem, hidFirstKey, hidEventType, HID_DECODERS,
     HID_CONNECT_FRAMES, HID_STROKE_FRAME, HID_WORKOUT_FRAME, HID_ROTATING_FRAMES, hidErgNumberFrame,
 } = createRequire(import.meta.url)('../lib/pm5-hid.js');
 
@@ -228,9 +228,9 @@ test('every decoder (sent or waiting for live verification) emits only pm5fields
     }
 });
 
-test('hidProblem flags a pending rejection and a non-zero error value, nothing else', () => {
+test('hidProblem flags a rejection and a non-zero error value, nothing else', () => {
     const problem = hex => hidProblem(hidParseResponse(bytes(hex)));
-    // 0x11: read while a rejection's Code 128 was pending (bits 4-5 = 1).
+    // 0x11: bits 4-5 = 1, the PM5 rejected a command.
     assert.match(problem('11 1a 04 c9 02 00 00'), /rejected/);
     assert.match(problem('01 1a 04 c9 02 80 00'), /error value 128/);
     assert.equal(problem('01 1a 04 c9 02 00 00'), null);
@@ -250,4 +250,20 @@ test('hidFirstKey names the reply key a frame must contain', () => {
     assert.equal(hidFirstKey(HID_CONNECT_FRAMES[1]), 'pm:80');
     assert.equal(hidFirstKey(HID_STROKE_FRAME), 'b4');
     assert.equal(hidFirstKey(hidErgNumberFrame(1)), 'pm:50');
+});
+
+test('a correct 0x7E length after a short prefix is kept, not "corrected" into a cut', () => {
+    // 2 bytes precede the wrapper; its length (3) is already right. Corrected (1) would split ed's data.
+    assert.deepEqual(hidParseResponse(bytes('01 b4 00 7e 03 ed 01 05')).cmds.get('pm:ed'), [5]);
+    // The recorded quirk still wins where it applies (several 0x7E wrappers in a row).
+    assert.deepEqual([...hidParseResponse(bytes(RECORDED.connect2)).cmds.keys()],
+        ['pm:8a', 'pm:8b', 'pm:94', 'pm:95', 'pm:ef', 'pm:ed']);
+});
+
+test('hidEventType: stroke frame replies (even cut short) are strokes; workout and rotating are workouts', () => {
+    const type = hex => hidEventType(hidParseResponse(bytes(hex)));
+    assert.equal(type('01 b4 03 00 00 58 1a 03 bf 01 01'), 'stroke');
+    assert.equal(type('01 b4 03 00 00 58'), 'stroke');            // cut before the 0x1A part
+    assert.equal(type(RECORDED.workout), 'workout');              // has b4 too, but starts with a0
+    assert.equal(type('01 1a 04 c9 02 00 00'), 'workout');        // rotating frame
 });

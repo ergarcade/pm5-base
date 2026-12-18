@@ -7,9 +7,14 @@ rejected these commands or answered with zeros. In the code, each item is a
 commands aren't sent by the transport yet, so they must be checked with the
 probe.
 
-**Every rejected command shows "Code 128-37" on the PM5.** Press Continue to
-clear it. Probe unverified commands one per frame, so a rejection is easy to
-pin down, and read `1a 01 c9` (error value) afterwards: 128 means rejected.
+**Every rejected command shows "Code 128-37" on the PM5**, which pauses the
+workout until you press Continue. `--verify` (below) turns that screen off
+for its run and back on at the end, Ctrl-C included. If a run is killed
+outright, turn it back on with `node probe.mjs 1a 03 27 01 01`. Don't press
+Continue while a run is going: that once produced a harmless "Code 0-37"
+(press Continue again to clear it). Probing by
+hand: one command per frame, then read `1a 01 c9` (error value); 128 means
+rejected.
 
 ## Setup
 
@@ -39,8 +44,8 @@ value reads 128), leave it out and note it on the issue.
 The probe's verify mode tries each of these on its own, route by route
 (0x7E or 0x7F first, then the other, then 0x1A), reads the error value
 after every attempt, and prints one line per command: the route that
-answered with its decoded fields, or why each route failed. Rejections don't
-stop the run; press Continue on the PM5 at the end.
+answered with its decoded fields, or why each route failed. It ends by
+printing the PM5's error value, which should be 0.
 
 ```
 node probe.mjs --verify                 # every group
