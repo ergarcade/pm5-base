@@ -1,33 +1,34 @@
-# HID live-test checklist (issue #19)
+# HID live-test checklist (issues #19 and #26)
 
 Do this before merging the issue #19 PR. Everything below is implemented
 from the spec, but the PM5 used so far wasn't attached to an erg, so it
 rejected these commands or answered with zeros. In the code, each item is a
 `TODO(live)` or an "unverified" section in `lib/pm5-hid.js`. Unverified
-commands aren't sent by the transport yet, so they must be checked with the
-probe.
+commands aren't sent by the transport yet.
 
 **Every rejected command shows "Code 128-37" on the PM5**, which pauses the
-workout until you press Continue. `--verify` (below) turns that screen off
-for its run and back on at the end, Ctrl-C included. If a run is killed
-outright, turn it back on with `node probe.mjs 1a 03 27 01 01`. Don't press
-Continue while a run is going: that once produced a harmless "Code 0-37"
-(press Continue again to clear it). Probing by
-hand: one command per frame, then read `1a 01 c9` (error value); 128 means
-rejected.
+workout until you press Continue. The dump and `--verify` turn that screen
+off for their run and back on at the end, Ctrl-C included. If a run is
+killed outright, turn it back on with `node probe.mjs 1a 03 27 01 01`.
 
-## Setup
+## Running it: two dumps per monitor
 
-1. Attach the PM5 to an erg and connect it to the laptop by USB. Close any
-   browser tab using it.
-2. `cd internal-tools/tools/hid-probe` (the workspace root), then run
-   `npm install` once.
-3. Start a workout on the PM5 and row steadily. Run each probe below while
-   rowing, unless it says otherwise.
-4. For an end-to-end check, open `example/` and connect with USB.
+Three PM5s are in use (#26): two on firmware 39 (HW 412 and 502) and one on
+firmware 178 (HW 613). Run both dumps on each one, attached to an erg.
 
-If a command is still rejected while rowing (no reply data, and the error
-value reads 128), leave it out and note it on the issue.
+1. Set up a short interval workout on the PM5, e.g. 2 × 1:00 work / 1:00
+   rest. Don't start it yet.
+2. **USB:** close any browser tab using the PM5, plug it in, then from the
+   workspace root: `cd tools/hid-probe && npm install` (once), then
+   `node probe.mjs --dump`. Start rowing when it says to, and row to the
+   end of the workout. It writes `dump-usb-<serial>-<date>.json`.
+3. **Bluetooth:** unplug USB, set up the same workout, serve the workspace
+   root (`python3 -m http.server 8000`) and open
+   `http://localhost:8000/tools/ble-dump/` in Chrome. Connect, row the
+   workout, then Stop & download. It saves `dump-ble-<serial>-<date>.json`.
+4. Hand over both files. Heart rate is left out for now.
+
+The sections below are what the dumps are checked for.
 
 ## Units and byte order of commands that already answer
 
@@ -41,20 +42,11 @@ value reads 128), leave it out and note it on the issue.
 
 ## Commands rejected while idle
 
-The probe's verify mode tries each of these on its own, route by route
-(0x7E or 0x7F first, then the other, then 0x1A), reads the error value
-after every attempt, and prints one line per command: the route that
-answered with its decoded fields, or why each route failed. It ends by
-printing the PM5's error value, which should be 0.
-
-```
-node probe.mjs --verify                 # every group
-node probe.mjs --verify splits rest     # groups that need a particular workout
-```
-
-Groups: `connect`, `users`, `stroke`, `totals`, `splits`, `rest`, `hr`,
-`state`, `device`. Check each decoded value looks right (hints below), then
-confirm the frame decodes in the example app.
+The dump tries each of these on its own, route by route (0x7E or 0x7F
+first, then the other, then 0x1A), and keeps every attempt's reply and the
+error value after it. `node probe.mjs --verify [group ...]` does the same
+for single groups, printing one line per command. Check each decoded
+value looks right (hints below).
 
 - **Stroke frame:** flywheel speed 0xEC (rpm, rises on the drive), stroke
   pace 0xA8 (×0.01 s ≈ the PM's pace), stroke power 0xA9, caloric burn rate
@@ -67,7 +59,8 @@ confirm the frame decodes in the example app.
   0xB9 and 0xBA (×0.1 s assumed), 0xBB, 0xBC.
 - **Rest** (needs an interval workout): 0xA2 (×0.01 s assumed), 0xA6, 0xA7,
   0xBD.
-- **Heart rate** (wear a belt): 0xB6, 0xB7, 0xB8, 0xC3, 0x84, 0xEA.
+- **Heart rate** (wear a belt; not in the dump for now): 0xB6, 0xB7, 0xB8,
+  0xC3, 0x84, 0xEA.
 - **State:** 0x93 rowing state (1 while rowing), 0x8F, 0x86.
 - **Device:** 0x97 battery, 0x85 date/time (compare with the PM's clock),
   0x92, 0xC8, 0xCA, 0xCB, 0xCC, 0xCD, 0x99.
@@ -76,6 +69,15 @@ confirm the frame decodes in the example app.
 - **Users:** 0x52, 0x54, 0x55, 0x56, 0x57 with user number 0. If they're
   rejected, try 1. A user has to exist on the PM5.
 
+## Force curve (#23, #26)
+
+- USB: the dump's `forceCurves` and its `force 0x6b` records. Rejected via
+  both routes means no force curve over USB on that monitor.
+- Bluetooth: the dump's `summary.forceCurve` says whether `0x003D` exists;
+  if so, its notifications are in `notifications`.
+- Expected: firmware 178 (HW 613) has it; firmware 39 (HW 412, 502) doesn't
+  ("PM5v1 does not support this feature", `docs/csafe-spec.txt`).
+
 ## Afterwards
 
 - Move each verified decoder from "unverified" to "route confirmed" in
@@ -83,5 +85,6 @@ confirm the frame decodes in the example app.
   to `CONFIRMED` in `test/pm5-hid.test.mjs`.
 - Connect in the example over USB and check the PM5 shows no error.
 - Save a non-zero reply for each group as a recorded fixture in the test.
-- Note the PM5 hardware and firmware in `docs/hid.md`.
+- Note each monitor's hardware revision and firmware next to its findings
+  in `docs/hid.md` and `docs/ble.md` (#26).
 - Untick "(values unverified)" on issue #19.

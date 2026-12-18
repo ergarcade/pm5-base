@@ -126,7 +126,11 @@ using this file's framing code:
 ```
 node probe.mjs 7e 01 ed            # PM_GET_ERGMACHINETYPE via GETPMCFG
 node probe.mjs --verify stroke     # try each unverified stroke command
+node probe.mjs --dump              # everything, over a short interval workout
 ```
+
+`--dump` (and its Bluetooth counterpart, `tools/ble-dump`) is how the live
+checks are run: see `docs/hid-live-test.md`.
 
 `PM5HID` also warns once in the console (`hidProblem`) when a reply says the
 PM5 rejected a command (status bits 4–5 = 1) or the error value is
