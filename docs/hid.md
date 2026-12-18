@@ -43,7 +43,10 @@ events include `status`, the PM's CSAFE state.
 `ergMachineType` (0xED) is sent in the workout frame, alongside pace, so
 `pm5printables.pace` can show `/1000m` on a BikeErg over HID too.
 
-## Hardware findings (PM5, firmware 8200-000372-169)
+## Hardware findings (monitor C: HW 613, firmware 8200-000372-169)
+
+Monitors are listed in `docs/monitors.md`.
+
 
 - **A rejected command raises an error on the PM5's screen.** The PM5 shows
   "Code 128-37 The PM5 may have a problem…" until someone presses Continue,

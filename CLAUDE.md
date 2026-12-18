@@ -340,8 +340,9 @@ For a full-fidelity source: write a sibling module to
   payloads for the same characteristic are **not** byte-identical — some fields
   shift or drop when multiplexed (see the `o`/`p`/`s` offset variables). When
   adding or fixing a field, check both code paths. `force-curve-data` (0x003d)
-  is deliberately unhandled — not present on real hardware despite being in the
-  spec. `#openGatt()`'s `device.gatt.connect()` call is wrapped in a 15s
+  is deliberately unhandled for now: only firmware 1xx monitors have it (the
+  0–39 line, the spec's "PM5v1", doesn't), and its data is unverified (#23).
+  The three test monitors and what each supports are in **`docs/monitors.md`**. `#openGatt()`'s `device.gatt.connect()` call is wrapped in a 15s
   `withTimeout()` (module-level pure helper, exported via the same
   `typeof module` shim as `pm5-hid.js`'s `hidPaceSeconds`, pinned by
   `test/pm5-ble.test.mjs`) because that promise can hang forever instead of

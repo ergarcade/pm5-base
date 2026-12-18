@@ -71,12 +71,12 @@ value looks right (hints below).
 
 ## Force curve (#23, #26)
 
-- USB: the dump's `forceCurves` and its `force 0x6b` records. Rejected via
-  both routes means no force curve over USB on that monitor.
-- Bluetooth: the dump's `summary.forceCurve` says whether `0x003D` exists;
-  if so, its notifications are in `notifications`.
-- Expected: firmware 178 (HW 613) has it; firmware 39 (HW 412, 502) doesn't
-  ("PM5v1 does not support this feature", `docs/csafe-spec.txt`).
+- USB: the dump's `forceCurves` and its `force 0x6b` records. Idle, all
+  three monitors accept 0x6B and answer 0 bytes, so only data read during
+  a drive proves support.
+- Bluetooth: settled while idle. Only monitor C (firmware 178) has `0x003D`
+  (`docs/monitors.md`). Its notifications in the rowing dump show the data
+  format.
 
 ## Afterwards
 
