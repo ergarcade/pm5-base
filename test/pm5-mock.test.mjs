@@ -70,11 +70,11 @@ test('_toHidWorkout omits undefined fields and only emits known pm5fields keys',
     const withoutHr = PM5Mock._toHidWorkout({ t: 0.7, distance: 2.4, pace: 163.3, watts: 80, strokeRate: undefined, heartRate: undefined });
 
     assert.deepEqual(withHr, {
-        status: 5, workoutState: 1, workTime: 10, elapsedTime: 10, workDistance: 20, distance: 20,
+        status: 5, workoutState: 1, workTime: 10, workDistance: 20,
         pace: 150, power: 100, cadence: 24, heartRate: 142,
     });
     assert.deepEqual(withoutHr, {
-        status: 5, workoutState: 1, workTime: 0.7, elapsedTime: 0.7, workDistance: 2.4, distance: 2.4,
+        status: 5, workoutState: 1, workTime: 0.7, workDistance: 2.4,
         pace: 163.3, power: 80,
     });
     for (const k of Object.keys(withHr)) assert.ok(k in pm5fields, `missing key ${k}`);

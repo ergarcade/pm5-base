@@ -260,10 +260,11 @@ test('a correct 0x7E length after a short prefix is kept, not "corrected" into a
         ['pm:8a', 'pm:8b', 'pm:94', 'pm:95', 'pm:ef', 'pm:ed']);
 });
 
-test('hidEventType: stroke frame replies (even cut short) are strokes; workout and rotating are workouts', () => {
+test('hidEventType: stroke frame replies (even cut short) and stroke stats are strokes; workout replies are workouts', () => {
     const type = hex => hidEventType(hidParseResponse(bytes(hex)));
     assert.equal(type('01 b4 03 00 00 58 1a 03 bf 01 01'), 'stroke');
     assert.equal(type('01 b4 03 00 00 58'), 'stroke');            // cut before the 0x1A part
     assert.equal(type(RECORDED.workout), 'workout');              // has b4 too, but starts with a0
-    assert.equal(type('01 1a 04 c9 02 00 00'), 'workout');        // rotating frame
+    // Rotating frame: stroke stats + error value (recorded, firmware 178).
+    assert.equal(type('01 1a 16 6e 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 c9 02 00 00'), 'stroke');
 });

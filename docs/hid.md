@@ -33,11 +33,11 @@ that the CSAFE spec (`docs/csafe-spec.txt`, see README) doesn't say.
 | Once, on connect | reset, then each of `HID_CONNECT_FRAMES`, then `GET_ERG_NUMBER` (it needs the HW address) | merged into `connected` data |
 | Ticks 1, 3 and 4 of every 5 (100 ms each) | `HID_STROKE_FRAME` | `stroke` |
 | Tick 0 of every 5 (every 500 ms) | `HID_WORKOUT_FRAME` | `workout` |
-| Tick 2 of every 5 | the next of `HID_ROTATING_FRAMES` (one frame for now: stroke stats and error value) | `workout` |
+| Tick 2 of every 5 | the next of `HID_ROTATING_FRAMES` (one frame for now: stroke stats and error value) | `stroke` |
 
-A reply is a `stroke` event if it contains `pm:bf` (stroke state), or power
-(`b4`) without work time (`a0`), so a stroke reply cut short still counts
-(`hidEventType`). Anything else is a `workout` event. `workout`
+A reply is a `stroke` event if it contains `pm:bf` (stroke state), stroke
+stats (`pm:6e`), or power (`b4`) without work time (`a0`), so a stroke reply
+cut short still counts (`hidEventType`). Anything else is a `workout` event. `workout`
 events include `status`, the PM's CSAFE state.
 
 `ergMachineType` (0xED) is sent in the workout frame, alongside pace, so
@@ -45,7 +45,10 @@ events include `status`, the PM's CSAFE state.
 
 ## Hardware findings (monitor C: HW 613, firmware 8200-000372-169)
 
-Monitors are listed in `docs/monitors.md`.
+Monitors are listed in `docs/monitors.md`. Firmware 39 (monitor A, HW 412)
+answers every command the transport sends, idle: both connect frames,
+`GET_ERG_NUMBER`, and the stroke, workout and rotating frames, with no
+rejection and error value 0.
 
 
 - **A rejected command raises an error on the PM5's screen.** The PM5 shows
@@ -106,6 +109,11 @@ entries, but no frame sends them. Once `docs/hid-live-test.md` confirms one,
 add it to the frame named here and add its key to `CONFIRMED` in `test/pm5-hid.test.mjs`. Use `hidCfg(cmd)` for
 0x7E, or `hidPm(0x7f, cmd)`. Check the reply still fits (the test does).
 
+- **Workout frame (units only):** PM 0xA0 work time, 0xA3 work distance and
+  0xCF rest time answer, but their units are assumed. They're left out
+  because `elapsedTime`/`distance` are what apps read first. Put them back
+  in the 0x1A part of `HID_WORKOUT_FRAME` once the dump's units frames
+  confirm them.
 - **Connect frame:** 0x81 HW version, 0x83 tick timebase, 0x9D CPU tick rate,
   0x8C language, 0xEB calibration verified; users 0x52, 0x54, 0x55, 0x56,
   0x57 (take a user number).

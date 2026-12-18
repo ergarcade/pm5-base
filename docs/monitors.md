@@ -41,6 +41,7 @@ Checked idle, not on an erg (#26). Rowing checks are still to do.
 | BLE device info `0x0011`, `0x0016`–`0x0018` | no | no | yes |
 | BLE FTMS service, C2 heart-rate service | no | no | yes |
 | BLE `setStatusRate(3)` | yes | yes | yes |
+| USB: every command the transport sends | yes | not run (same firmware as A) | yes |
 | USB `GET_FORCEPLOTDATA` 0x6B while idle | accepted, 0 bytes | accepted, 0 bytes | accepted, 0 bytes |
 
 Over USB, 0x6B is accepted on both 0x1A and 0x7F by all three, so only a
