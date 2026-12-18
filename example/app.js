@@ -10,36 +10,50 @@ const el = sel => document.querySelector(sel);
 const TRANSPORTS = {
     bluetooth: { label: 'Bluetooth', build: () => new PM5(),    supported: () => !!navigator.bluetooth },
     usb:       { label: 'USB',       build: () => new PM5HID(), supported: () => !!navigator.hid },
-    mock:      {
-        label: 'Mock',
-        build: () => {
-            const file = el('#mock-file').files[0];
-            const source = !file
-                ? { loadSamples: () => csvSource.loadFromUrl('../lib/mock-data/concept2-result-44214428.csv') }
-                : file.name.endsWith('.json')
-                ? { loadEvents: () => eventsSource.loadFromFile(file) }
-                : { loadSamples: () => csvSource.loadFromFile(file) };
-            return new PM5Mock({ ...source, emulate: 'ble', speed: Number(el('#mock-speed').value), loop: true });
-        },
-        supported: () => true,
-    },
+    mock:      { label: 'Mock (Bluetooth)', build: () => buildMock('ble'), supported: () => true },
+    mockUsb:   { label: 'Mock (USB)',       build: () => buildMock('hid'), supported: () => true },
 };
 
-// Labels for the fields each transport reports in its `connected` event.
+// `emulate` shapes reduced samples (CSV) like that transport's events. A JSON
+// recording already carries its own transport's events, so it ignores it.
+function buildMock(emulate) {
+    const file = el('#mock-file').files[0];
+    const source = !file
+        ? { loadSamples: () => csvSource.loadFromUrl('../lib/mock-data/concept2-result-44214428.csv') }
+        : file.name.endsWith('.json')
+        ? { loadEvents: () => eventsSource.loadFromFile(file) }
+        : { loadSamples: () => csvSource.loadFromFile(file) };
+    return new PM5Mock({ ...source, emulate, speed: Number(el('#mock-speed').value), loop: true });
+}
+
+// The `connected` fields short enough for the header line, with their short
+// labels. Everything the transport reports goes in the Device card.
 const INFO_LABELS = {
     model: 'Model', firmwareVersion: 'FW', serial: 'SN',
     firmwareRevision: 'FW', hardwareRevision: 'HW',
     manufacturerName: 'MNF', serialNumber: 'SN',
-    modelNumber: 'Model', ergMachineType: 'Machine', attMtu: 'MTU', llDle: 'DLE',
+    modelNumber: 'Model', ergMachineType: 'Machine',
 };
 
 let monitor = null;
+let deviceInfo = null; // last `connected` data, so the Device card survives a layout toggle
+
+const hasValue = v => v !== undefined && v !== null && v !== '';
 
 const setMonitorInfo = (data) => {
     el('#monitor-information').textContent = Object.entries(data ?? {})
-        .filter(([, v]) => v)
-        .map(([k, v]) => `${INFO_LABELS[k] ?? k}: ${v}`)
+        .filter(([k, v]) => k in INFO_LABELS && hasValue(v))
+        .map(([k, v]) => `${INFO_LABELS[k]}: ${pm5fields[k]?.printable(v) ?? v}`)
         .join(' | ');
+};
+
+// One card for all device info, in either layout; it's not a metric.
+const renderDeviceCard = () => {
+    if (!deviceInfo) return;
+    const div = getOrCreateCard('device', 'Device');
+    for (const [k, v] of Object.entries(deviceInfo)) {
+        if (k in pm5fields && hasValue(v)) setField(div, k, v);
+    }
 };
 
 const cbConnecting = () => {
@@ -54,6 +68,8 @@ const cbConnected = (event) => {
     el('#connect').innerText = 'Disconnect';
     el('#connect').disabled = false;
     setMonitorInfo(event.data);
+    deviceInfo = event.data;
+    renderDeviceCard();
 
     // The GATT/HID link is up now, so it's safe to subscribe to this
     // transport's data events (BLE starts characteristic notifications here).
@@ -73,6 +89,7 @@ const cbDisconnected = () => {
     el('#mock-file').disabled = false;
     el('#monitor-information').textContent = '';
     monitor = null;
+    deviceInfo = null;
 };
 
 const getOrCreateCard = (id, title) => {
@@ -159,7 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The speed control and file picker only apply to Mock.
     const syncMockControlsVisibility = () => {
-        const isMock = transportSel.value === 'mock';
+        const isMock = transportSel.value.startsWith('mock');
         speedSel.hidden = !isMock;
         fileSel.hidden = !isMock;
     };
@@ -172,7 +189,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Switching card layout mid-session would otherwise leave stale cards
     // from the old layout alongside the new ones; clear and let the next
     // data event rebuild from scratch.
-    el('#split-metrics').addEventListener('change', () => el('#notifications').replaceChildren());
+    el('#split-metrics').addEventListener('change', () => {
+        el('#notifications').replaceChildren();
+        renderDeviceCard();
+    });
 
     el('#connect').addEventListener('click', () => {
         if (monitor?.connected()) {

@@ -93,9 +93,14 @@ matters — no module system):
    Protocol notes).
 2. **`lib/pm5-hid.js`** — `PM5HID`, an `EventTarget` subclass wrapping Web HID.
    Owns the CSAFE-over-USB protocol: builds/sends command frames (byte-stuffing,
-   XOR checksum), parses responses, and polls at 100 ms (a stroke frame every
-   tick, a full workout frame every 5th tick). Dispatches its data as `workout`
-   and `stroke` events. Also zero DOM dependencies. Its `pace` field
+   XOR checksum), parses responses, and polls at 100 ms. Dispatches its data
+   as `workout` and `stroke` events, and one-off device info (read at connect)
+   as the `connected` event's data. Also zero DOM dependencies. Framing,
+   parsing and the `HID_DECODERS` table are pure top-level functions, exported
+   for `test/pm5-hid.test.mjs` and the `internal-tools` hid-probe. The polling
+   schedule, the firmware quirks seen on real hardware, and which commands are
+   still unverified are in **`docs/hid.md`**. Read it before touching this
+   file. Its `pace` field
    (`CSAFE_GETPACE_CMD`, 0xA6) needs **no scaling** — the raw u16 is already
    whole seconds/500m (CSAFE spec Appendix B: pace display resolution is
    1 sec), unlike BLE's `currentPace`/`averagePace`, which really are a
@@ -119,7 +124,7 @@ matters — no module system):
      the raw event list by `_toRawEvents(samples, emulate)` (`emulate:
      'ble' | 'hid'`, default `'ble'`, since samples carry no transport info
      of their own). `_toBleGeneralStatus`/`_toBleAdditionalStatus`/
-     `_toBleAdditionalStrokeData`/`_toHid` map a sample to the same field
+     `_toBleAdditionalStrokeData`/`_toHidWorkout`/`_toHidStroke` map a sample to the same field
      keys `pm5fields` defines for the real transports, omitting keys whose
      value is `undefined` so nothing renders for missing HR/stroke-rate/
      caloric-burn-rate readings. For BLE, each sample synthesizes **three**
@@ -129,11 +134,12 @@ matters — no module system):
      (`elapsedTime`, `strokeCaloricBurnRate`) — mirroring how real hardware
      demuxes distinct sub-messages onto that one event type rather than
      bundling every field into a single dispatch (see Protocol notes). HID
-     synthesizes a single `workout` event per sample, since that's how the
-     real USB protocol actually behaves (one polled frame, many chained
-     CSAFE commands, one combined response); HID has no caloric-burn-rate
-     field, only a cumulative `calories` total, so `calPerHour` goes
-     unmapped there.
+     synthesizes a `workout` and a `stroke` event per sample, the two
+     event types the real USB transport emits. `stroke` carries `power`,
+     `strokePower`, `currentPace`, `strokeRate` and `strokeCaloricBurnRate`
+     (from `calPerHour`), but no `strokeState`, since samples don't carry
+     one. Some of these are still unverified on real USB hardware (see
+     `docs/hid.md`).
    - **Raw events** (`events`/`loadEvents`, same pre-loaded-or-async
      shape) — used verbatim, no synthesis, since each entry already carries
      the real dispatched type/data. This is what a full-fidelity recording
@@ -179,22 +185,18 @@ matters — no module system):
    Concept2's own BikeErg convention displays pace per 1000m, not 500m — a
    bike covers 500m too fast for that unit to be meaningful. So
    `pm5printables.pace(secs, ergMachineType)` takes an optional second
-   argument: given a bike `ergMachineType` (192/193/194/207 — see
+   argument: given a bike `ergMachineType` (192/193/194/207/226 — see
    `ergMachineType`'s own enum below), it doubles `secs` and labels the
    result `/1000m` instead of `/500m`. Every other field's printable ignores
    a second argument, so callers can pass it unconditionally
    (`pm5fields[k].printable(v, ergMachineType)`) without special-casing
-   pace. `ergMachineType` is BLE-only and only known for events that happen
-   to carry it — conveniently, BLE's additional-status bundles it alongside
+   pace. `ergMachineType` is only known for events that happen to carry it — conveniently, BLE's additional-status bundles it alongside
    `currentPace`/`averagePace` in the very same payload (see
    `_extractAdditionalStatus` in `pm5-ble.js`), so `event.data.ergMachineType`
-   is right there with no extra state to track; omit it (HID, or any BLE
-   event that doesn't carry it) and `pace` falls back to `/500m`. HID has no
-   equivalent query for machine type at all (`CSAFE_PM_GET_ERGMACHINETYPE`,
-   0xED, isn't in `pm5-hid.js`'s polled command set), so HID's own `pace`
-   field always shows `/500m` — a known gap, not a regression, left as a
-   TODO rather than risking an unverified change to HID's command framing
-   without real hardware to test against. A `typeof module` export shim at
+   is right there with no extra state to track; omit it (any event that
+   doesn't carry it) and `pace` falls back to `/500m`. HID gets the same
+   behaviour by sending `CSAFE_PM_GET_ERGMACHINETYPE` (0xED, via 0x7E) in
+   every frame that carries a pace. A `typeof module` export shim at
    the end lets the node tests import the maps; it is a no-op in the
    browser.
 5. **`ui/info-modal.js`/`ui/info-modal.css`** — the one shared DOM-touching
@@ -256,8 +258,15 @@ matters — no module system):
    `connect()` / `disconnect()` / `connected()`, lifecycle events
    `connecting` / `connected` (data = monitor info) / `disconnected`, and a
    `MESSAGE_EVENTS` list of their data event types — so app.js has no
-   per-transport branching. A `<select id="transport">` chooses Bluetooth, USB,
-   or Mock; on Connect it builds the matching class (`TRANSPORTS` map), wires
+   per-transport branching. `connected` data is shown twice. The header line
+   (`setMonitorInfo`, `#monitor-information`) shows only the short keys in
+   `INFO_LABELS`. A "Device" card (`renderDeviceCard`) shows every key that
+   has a `pm5fields` entry, using its label and printable (e.g. HID's
+   `displayUnits` shows "Pace", not 1). It keeps the last `connected` data in
+   `deviceInfo`, so the card is rebuilt when the split-metrics toggle clears
+   the cards. Zero values are shown; only empty ones are hidden. A `<select id="transport">` chooses Bluetooth, USB,
+   Mock (Bluetooth) or Mock (USB), the two Mocks differing only in
+   `emulate` (`buildMock`); on Connect it builds the matching class (`TRANSPORTS` map), wires
    the lifecycle listeners, calls `connect()`, and on `connected` subscribes
    `cbMessage` to that transport's `MESSAGE_EVENTS` — read **instance-first,
    falling back to the static list** (`monitor.MESSAGE_EVENTS ??
@@ -331,8 +340,9 @@ For a full-fidelity source: write a sibling module to
   payloads for the same characteristic are **not** byte-identical — some fields
   shift or drop when multiplexed (see the `o`/`p`/`s` offset variables). When
   adding or fixing a field, check both code paths. `force-curve-data` (0x003d)
-  is deliberately unhandled — not present on real hardware despite being in the
-  spec. `#openGatt()`'s `device.gatt.connect()` call is wrapped in a 15s
+  is deliberately unhandled for now: only firmware 1xx monitors have it (the
+  0–39 line, the spec's "PM5v1", doesn't), and its data is unverified (#23).
+  The three test monitors and what each supports are in **`docs/monitors.md`**. `#openGatt()`'s `device.gatt.connect()` call is wrapped in a 15s
   `withTimeout()` (module-level pure helper, exported via the same
   `typeof module` shim as `pm5-hid.js`'s `hidPaceSeconds`, pinned by
   `test/pm5-ble.test.mjs`) because that promise can hang forever instead of
@@ -346,8 +356,16 @@ For a full-fidelity source: write a sibling module to
 - **HID (`pm5-hid.js`)**: CSAFE over HID report ID `0x02` with a 120-byte
   payload. Frames are bounded by `0xf1` (start) / `0xf2` (stop); bytes in
   `0xf0–0xf3` inside the payload are byte-stuffed, and a single XOR checksum byte
-  is appended before stuffing. PM-specific sub-commands are routed via
-  `SETUSERCFG1` (0x1a). See the Concept2 PM CSAFE Communication Definition (SDK).
+  is appended before stuffing. PM-specific sub-commands go through
+  `SETUSERCFG1` (0x1a) or `GETPMCFG`/`GETPMDATA` (0x7e/0x7f). See the
+  Concept2 PM CSAFE Communication Definition (SDK). Real-hardware quirks: a
+  rejected command raises "Code 128" on the PM5's screen (so the frames send
+  only confirmed commands, pinned by a test, and `hidProblem` warns in the
+  console), a frame stops at its first
+  rejected command, and the 0x7e/0x7f length byte
+  is wrong unless the wrapper comes first. Details, and how to probe a
+  command without a browser, are in `docs/hid.md`. `docs/hid-live-test.md`
+  lists what still needs checking on a working erg.
 - **Mock (`pm5-mock.js`)**: not a protocol at all — it's a data replay engine.
   The interesting design point is the separation between the replay engine
   (a single flat raw-event list, transport/source-agnostic) and where that
@@ -363,4 +381,4 @@ For a full-fidelity source: write a sibling module to
   `pace`), so most keys coexist without collision. Only the five shared keys
   above are single entries; of those only `heartRate` needed reconciling.
   Mock doesn't introduce any new keys — it just replays BLE- or HID-shaped data
-  through `_toBle`/`_toHid`.
+  through `_toBle*`/`_toHid*`.

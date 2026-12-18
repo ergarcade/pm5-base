@@ -48,7 +48,21 @@ interface, so call them as `monitor.setStatusRate?.(3)`.
   `ergMachineType`. It's sent after a workout is logged.
 - **0x42:** split watt-minutes, sent at a split.
 
-## Hardware findings (PM5, firmware 8200-000372-178.069, idle, no erg)
+## Hardware findings across monitors (idle, no erg)
+
+From `tools/ble-dump` on all three monitors (`docs/monitors.md`, #26):
+
+- **Only firmware 1xx has the force curve.** Monitor C (HW 613, firmware
+  178.069) lists `0x003D`; A and B (HW 412 and 502, firmware 39.069) don't.
+  `0x003D` sends nothing while idle, so its data is still unverified.
+- **Firmware 39 lacks everything the spec gates to 150+**: device info
+  `0x0011` and `0x0016`–`0x0018`, rowing `0x003E`, `0x003F` and `0x0042`.
+  It also has no FTMS or C2 heart-rate service. `pm5-ble.js` skips what's
+  missing, so these monitors still connect.
+- **No monitor has `0x003C`** (additional end-of-workout summary 2).
+- `setStatusRate(3)` is accepted on all three (reads back 1 before).
+
+## Hardware findings (monitor C: HW 613, firmware 8200-000372-178.069, idle, no erg)
 
 - **The PM5 may not advertise the discovery service (`ce060000`).** After a
   power cycle it advertised FTMS (`0x1826`) and device info (`ce060010`)

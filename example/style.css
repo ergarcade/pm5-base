@@ -132,6 +132,7 @@ main {
 #notifications {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    align-items: start; /* a tall card (e.g. Device) mustn't stretch its row-mates */
     gap: 0.75rem;
 }
 
