@@ -80,14 +80,13 @@ test('_toHidWorkout omits undefined fields and only emits known pm5fields keys',
     for (const k of Object.keys(withHr)) assert.ok(k in pm5fields, `missing key ${k}`);
 });
 
-test('_toHidStroke maps per-stroke fields, including calPerHour, and omits undefined ones', () => {
+test('_toHidStroke maps watts to power, as the real stroke frame sends, and omits it when undefined', () => {
     const full    = PM5Mock._toHidStroke({ t: 10, pace: 150, watts: 100, calPerHour: 576, strokeRate: 24 });
     const partial = PM5Mock._toHidStroke({ t: 0.7, pace: 163.3, watts: 80, calPerHour: undefined, strokeRate: undefined });
 
-    assert.deepEqual(full, {
-        power: 100, strokePower: 100, currentPace: 150, strokeRate: 24, strokeCaloricBurnRate: 576,
-    });
-    assert.deepEqual(partial, { power: 80, strokePower: 80, currentPace: 163.3 });
+    assert.deepEqual(full, { power: 100 });
+    assert.deepEqual(partial, { power: 80 });
+    assert.deepEqual(PM5Mock._toHidStroke({ t: 1 }), {});
     for (const k of Object.keys(full)) assert.ok(k in pm5fields, `missing key ${k}`);
 });
 
@@ -153,4 +152,12 @@ test('PM5Mock replays raw `events` verbatim, deriving MESSAGE_EVENTS from what t
     assert.equal(received[0].type, 'workout');
     assert.deepEqual(received[1].data, events[1].data);
     assert.equal(received[1].type, 'stroke');
+});
+
+test('a recording with force-curve events replays them as they are', () => {
+    const events = [
+        { t: 0,   type: 'stroke',      data: { power: 200 } },
+        { t: 100, type: 'force-curve', data: { forceCurve: [5, 142, 1], strokeCount: 2, t: 100 } },
+    ];
+    assert.deepEqual(new PM5Mock({ events }).MESSAGE_EVENTS, ['stroke', 'force-curve']);
 });

@@ -30,7 +30,7 @@ curve. Its "Valid for PM5 Vxxx" gates (150+, 168.050+, 172+, 178.30+) are
 
 ## What each supports
 
-Checked idle, not on an erg (#26). Rowing checks are still to do.
+Bluetooth rows checked idle; the rest while rowing an interval workout (#26, Dec 2026).
 
 | | A (412) | B (502) | C (613) |
 |---|---|---|---|
@@ -41,8 +41,10 @@ Checked idle, not on an erg (#26). Rowing checks are still to do.
 | BLE device info `0x0011`, `0x0016`–`0x0018` | no | no | yes |
 | BLE FTMS service, C2 heart-rate service | no | no | yes |
 | BLE `setStatusRate(3)` | yes | yes | yes |
-| USB: every command the transport sends | yes | not run (same firmware as A) | yes |
-| USB `GET_FORCEPLOTDATA` 0x6B while idle | accepted, 0 bytes | accepted, 0 bytes | accepted, 0 bytes |
+| USB: every command the transport sends | yes | yes | yes |
+| USB force curve, `GET_FORCEPLOTDATA` 0x6B via 0x1A | yes | yes | yes |
+| USB `GET_STROKESTATS`, PM work time/distance, rest time | yes | yes | yes |
+| USB other PM gets (all but heart rate) | no | no | no |
 
-Over USB, 0x6B is accepted on both 0x1A and 0x7F by all three, so only a
-read during a drive shows whether A and B ever return data.
+So the force curve is available on every monitor over USB, but over
+Bluetooth only on C. Details in `docs/hid.md`.

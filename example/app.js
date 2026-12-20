@@ -137,6 +137,21 @@ const setField = (div, k, v, ergMachineType) => {
     s.textContent = pm5fields[k].printable(v, ergMachineType);
 };
 
+// The latest force curve as a line in its card: x = point, y = lbf.
+const drawForceCurve = (div, values) => {
+    let svg = div.querySelector('svg.force-curve');
+    if (!svg) {
+        svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.classList.add('force-curve');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'polyline'));
+        div.appendChild(svg);
+    }
+    const peak = Math.max(1, ...values);
+    svg.setAttribute('viewBox', `0 0 ${Math.max(1, values.length - 1)} ${peak}`);
+    svg.firstChild.setAttribute('points', values.map((v, i) => `${i},${peak - v}`).join(' '));
+};
+
 // Two card layouts: grouped by the transport's event type (matches how the
 // data actually arrives on the wire), or split so each metric gets its own
 // card (a demo/debugging aid, not a protocol distinction).
@@ -144,7 +159,9 @@ const cbMessage = (event) => {
     if (el('#split-metrics').checked) {
         for (const [k, v] of Object.entries(event.data)) {
             if (!(k in pm5fields)) continue;
-            setField(getOrCreateCard(`metric-${k}`, pm5fields[k].label), k, v, event.data.ergMachineType);
+            const card = getOrCreateCard(`metric-${k}`, pm5fields[k].label);
+            setField(card, k, v, event.data.ergMachineType);
+            if (k === 'forceCurve') drawForceCurve(card, v);
         }
         return;
     }
@@ -153,6 +170,7 @@ const cbMessage = (event) => {
     for (const [k, v] of Object.entries(event.data)) {
         if (k in pm5fields) setField(div, k, v, event.data.ergMachineType);
     }
+    if (event.data.forceCurve) drawForceCurve(div, event.data.forceCurve);
 };
 
 document.addEventListener('DOMContentLoaded', () => {

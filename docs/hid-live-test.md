@@ -1,5 +1,9 @@
 # HID live-test checklist (issues #19 and #26)
 
+**Done in Dec 2026** on monitors A, B and C, except heart rate. Results are
+in `docs/hid.md` ("Checked on a working erg"). Kept for re-running on a
+new firmware or with a heart-rate belt.
+
 Do this before merging the issue #19 PR. Everything below is implemented
 from the spec, but the PM5 used so far wasn't attached to an erg, so it
 rejected these commands or answered with zeros. In the code, each item is a

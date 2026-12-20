@@ -1,9 +1,10 @@
 // Pure-data checks for the HID transport's framing, parsing and decoding.
-// No hardware, no DOM. The "recorded" replies were captured from a PM5
-// (firmware 8200-000372-169) over USB with internal-tools' hid-probe, idle
-// and not attached to an erg, so every live value is zero. connect1 and
-// connect2 (status 0x11) were taken while those frames still ended in
-// commands the PM5 rejects.
+// No hardware, no DOM. The "recorded" replies were captured from monitor C
+// over USB with internal-tools' hid-probe. connect*, workout: firmware 169,
+// idle, so every live value is zero; connect1 and connect2 (status 0x11) were
+// taken while those frames still ended in commands the PM5 rejects.
+// rowing, rest: firmware 178, mid-interval (--dump, Dec 2026), checked
+// against the standard commands in the same reply and BLE's stroke data.
 //   node --test test/pm5-hid.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ import { createRequire } from 'node:module';
 
 const {
     hidPaceSeconds, hidBuildFrame, hidParseFrame, hidParseResponse, hidDecode, hidProblem, hidFirstKey, hidEventType, HID_DECODERS,
-    HID_CONNECT_FRAMES, HID_STROKE_FRAME, HID_WORKOUT_FRAME, HID_ROTATING_FRAMES, hidErgNumberFrame,
+    HID_CONNECT_FRAMES, HID_STROKE_FRAME, HID_WORKOUT_FRAME, hidErgNumberFrame, hidForceCurveStep,
 } = createRequire(import.meta.url)('../lib/pm5-hid.js');
 
 const bytes = hex => hex.trim().split(/\s+/).map(h => parseInt(h, 16));
@@ -21,6 +22,9 @@ const RECORDED = {
     connect0: '01 91 07 16 02 05 65 02 a9 00 94 09 34 33 30 35 30 31 36 31 30 92 05 30 30 30 30 30 93 01 00 9b 05 00 00 00 00 24 9c 03 80 00 00 a4 01 00 ab 05 19 03 28 00 00 70 03 78 78 32',
     connect1: '11 7e 12 80 10 38 32 30 30 2d 30 30 30 33 37 32 2d 31 36 39 00 7e 1a 82 04 19 a8 ee ea 7e 28 9a 0a 02 65 00 a9 00 07 00 00 00 00',
     connect2: '11 7e 03 8a 01 00 7e 08 8b 01 01 7e 0d 94 01 00 7e 12 95 01 00 7e 1a ef 04 00 00 00 01 7e 1f ed 01 00',
+    // Standard a0/a1 next to PM 0xA0/0xA3/0x6E, 21 s left in a 1:00 interval.
+    rowing:   '09 a0 03 00 00 26 a1 03 9c 00 24 1a 20 a0 05 34 08 00 00 04 a3 05 18 06 00 00 03 6e 10 48 04 49 b5 00 88 0f 00 63 34 16 1b a9 24 ee 01',
+    rest:     '09 1a 04 cf 02 3c 00',   // start of a 1:00 rest
     workout:  '81 a0 03 00 00 00 a1 03 00 00 24 a6 03 00 00 39 b4 03 00 00 58 a3 02 00 00 a7 03 00 00 54 b0 01 00 1a 21 c1 01 00 89 01 01 8d 01 00 8e 01 ff 9f 01 00 a0 05 00 00 00 00 00 a3 05 00 00 00 00 00 cf 02 00 00 7e 46 ed 01 00',
 };
 
@@ -92,27 +96,31 @@ test('hidDecode reads the recorded workout reply', () => {
     assert.deepEqual(decode(RECORDED.workout), {
         workTime: 0, workDistance: 0, pace: 0, power: 0, calories: 0, cadence: 0, heartRate: 0,
         dragFactor: 0, workoutType: 1, workoutState: 0, intervalType: 255, intervalCount: 0,
-        elapsedTime: 0, distance: 0, restTime: 0, ergMachineType: 0,
+        displayTime: 0, distance: 0, restTime: 0, ergMachineType: 0,
     });
 });
 
 test('hidDecode scales and orders multi-byte values (synthetic replies)', () => {
     const d = Object.fromEntries(Object.entries(HID_DECODERS).map(([k, [, decode]]) => [k, decode]));
     assert.deepEqual(d['a0']([1, 2, 3]), { workTime: 3723 });
-    assert.ok(Math.abs(d['pm:a0']([0x10, 0x27, 0, 0, 0]).elapsedTime - 100) < 1e-9); // 10000 x 0.01 s, LSB-first
-    assert.ok(Math.abs(d['pm:a3']([0xe8, 0x03, 0, 0, 0]).distance - 100) < 1e-9);    // 1000 x 0.1 m
-    assert.deepEqual(d['pm:ec']([0x03, 0xe8]), { flywheelSpeed: 1000 });              // MSB-first
-    assert.ok(Math.abs(d['pm:a8']([0, 0, 0x2f, 0x44]).currentPace - 121) < 1e-9);    // 12100 x 0.01 s
-    assert.ok(Math.abs(d['pm:e8']([0, 0, 0, 0x75, 0x30]).workoutDuration - 300) < 1e-9); // time, 0.01 s
-    assert.equal(d['pm:e8']([0x80, 0, 0, 0x07, 0xd0]).workoutDuration, 2000);        // distance, metres
-    assert.equal(d['pm:c2']([0x3f, 0xc0, 0, 0]).encoderPeriod, 1.5);                  // big-endian float
-    assert.equal(d['pm:85']([9, 5, 1, 12, 18, 0x07, 0xea]).dateTime, '2026-12-18 9:05 PM');
-    const s = d['pm:6e']([0x02, 0x58, 0x50, 0x00, 0x96, 0x8c, 0x00, 0x2a, 0x0f, 0xa0, 0, 0, 0x07, 0xd0, 0x03, 0xe8]);
-    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
-    near(s.strokeDistance, 6); near(s.driveTime, 0.8); near(s.strokeRecoveryTime, 1.5);
-    near(s.driveLength, 1.4); near(s.peakDriveForce, 400); near(s.averageDriveForce, 200);
-    near(s.workPerStroke, 100);
-    assert.equal(s.strokeCount, 42);
+    assert.ok(Math.abs(d['pm:a0']([0x10, 0x27, 0, 0, 0x05]).displayTime - 100.05) < 1e-9); // (10000 + 5) x 0.01 s
+    assert.ok(Math.abs(d['pm:a3']([0xe8, 0x03, 0, 0, 0x07]).distance - 100.7) < 1e-9);     // (1000 + 7) x 0.1 m
+});
+
+test('hidDecode reads a recorded mid-interval reply: PM time counts down, stroke stats are LSB-first', () => {
+    const near = (a, b, k) => assert.ok(Math.abs(a - b) < 1e-9, `${k}: ${a} != ${b}`);
+    const r = decode(RECORDED.rowing);
+    assert.equal(r.workTime, 38);         // standard: elapsed
+    assert.equal(r.workDistance, 156);
+    const want = {
+        displayTime: 21.04, distance: 156.3,  // PM: time left, metres to 0.1
+        strokeDistance: 10.96, driveTime: 0.73, strokeRecoveryTime: 1.81, driveLength: 1.36, strokeCount: 15,
+        peakDriveForce: 134.11, impulseDriveForce: 69.34, averageDriveForce: 93.85, workPerStroke: 494,
+    };
+    for (const [k, v] of Object.entries(want)) near(r[k], v, k);
+    // Impulse (lbf·s) has no BLE twin; it should be about average force x drive time.
+    assert.ok(Math.abs(r.impulseDriveForce - r.averageDriveForce * r.driveTime) < 2);
+    assert.deepEqual(decode(RECORDED.rest), { restTime: 60 }); // whole seconds
 });
 
 test('hidDecode skips a reply shorter than its decoder needs, warning once per key', () => {
@@ -138,25 +146,18 @@ test('text replies and 0x94 decode at any non-empty length', () => {
 const REPLY_LEN = {
     '91': 7, '94': 9, '92': 5, '93': 1, '9b': 5, '9c': 3, 'a4': 1, 'ab': 5, '70': 3,
     'a0': 3, 'a1': 3, 'a6': 3, 'b4': 3, 'a3': 2, 'a7': 3, 'b0': 1, '81': 0,
-    'pm:80': 16, 'pm:81': 16, 'pm:82': 4, 'pm:83': 4, 'pm:9a': 10, 'pm:9d': 1,
-    'pm:8a': 1, 'pm:8b': 1, 'pm:8c': 1, 'pm:94': 16, 'pm:95': 1, 'pm:ef': 4, 'pm:eb': 1, 'pm:ed': 1,
-    'pm:52': 10, 'pm:54': 5, 'pm:55': 8, 'pm:56': 5, 'pm:57': 7, 'pm:50': 1,
-    'pm:bf': 1, 'pm:ec': 2, 'pm:a8': 4, 'pm:a9': 4, 'pm:aa': 4, 'pm:b3': 1, 'pm:c0': 1, 'pm:c2': 4, 'pm:c7': 4,
-    'pm:c1': 1, 'pm:89': 1, 'pm:8d': 1, 'pm:8e': 1, 'pm:9f': 1, 'pm:a0': 5, 'pm:a3': 5, 'pm:cf': 2,
-    'pm:af': 4, 'pm:b0': 4, 'pm:b1': 4, 'pm:b2': 4, 'pm:b5': 1, 'pm:a4': 4, 'pm:a1': 4, 'pm:a5': 4,
-    'pm:e8': 5, 'pm:e9': 4, 'pm:be': 4,
-    'pm:ab': 4, 'pm:ac': 4, 'pm:ad': 4, 'pm:ae': 4, 'pm:b4': 1, 'pm:b9': 4, 'pm:ba': 4, 'pm:bb': 4, 'pm:bc': 4,
-    'pm:6e': 16, 'pm:a2': 4, 'pm:a6': 2, 'pm:a7': 4, 'pm:bd': 4, 'pm:b6': 1, 'pm:b7': 1, 'pm:b8': 1,
-    'pm:c3': 1, 'pm:93': 1, 'pm:8f': 1, 'pm:86': 3,
-    'pm:97': 1, 'pm:84': 5, 'pm:ea': 7, 'pm:85': 7, 'pm:92': 1, 'pm:c8': 1, 'pm:c9': 2,
-    'pm:ca': 1, 'pm:cb': 1, 'pm:cc': 1, 'pm:cd': 4, 'pm:99': 6,
+    'pm:80': 16, 'pm:82': 4, 'pm:9a': 10,
+    'pm:8a': 1, 'pm:8b': 1, 'pm:94': 16, 'pm:95': 1, 'pm:ef': 4, 'pm:ed': 1, 'pm:50': 1,
+    'pm:bf': 1, 'pm:c1': 1, 'pm:89': 1, 'pm:8d': 1, 'pm:8e': 1, 'pm:9f': 1, 'pm:a0': 5, 'pm:a3': 5, 'pm:cf': 2,
+    'pm:6e': 16, 'pm:c9': 2, 'pm:6b': 33,
+    'pm:b6': 1, 'pm:b7': 1, 'pm:b8': 1, 'pm:c3': 1, 'pm:84': 5, 'pm:ea': 7,
 };
 
-// Commands that answered on the PM5. The rest are unverified and must not
-// be sent (see lib/pm5-hid.js "Request frames").
+// Commands that answered on the PM5. Heart rate isn't checked yet and must
+// not be sent (see lib/pm5-hid.js "Request frames").
 const CONFIRMED = new Set([
     '91', '94', '92', '93', '9b', '9c', 'a4', 'ab', '70', 'a0', 'a1', 'a6', 'b4', 'a3', 'a7', 'b0',
-    'pm:89', 'pm:8d', 'pm:bf', 'pm:c1', 'pm:8e', 'pm:9f', 'pm:a0', 'pm:a3', 'pm:cf', 'pm:c9', 'pm:6e',
+    'pm:89', 'pm:8d', 'pm:bf', 'pm:c1', 'pm:8e', 'pm:9f', 'pm:a0', 'pm:a3', 'pm:cf', 'pm:c9', 'pm:6e', 'pm:6b',
     'pm:ed', 'pm:80', 'pm:82', 'pm:9a', 'pm:8a', 'pm:8b', 'pm:95', 'pm:94', 'pm:ef', 'pm:50',
 ]);
 
@@ -188,7 +189,6 @@ const FRAMES = {
     ergNumber: hidErgNumberFrame(430501610),
     stroke: HID_STROKE_FRAME,
     workout: HID_WORKOUT_FRAME,
-    ...Object.fromEntries(HID_ROTATING_FRAMES.map((f, i) => [`rotating${i}`, f])),
 };
 
 test('every frame is decodable and its request and reply fit one 120-byte report', () => {
@@ -197,6 +197,7 @@ test('every frame is decodable and its request and reply fit one 120-byte report
         const { keys, size } = analyse(frame);
         for (const k of keys) {
             assert.ok(k in REPLY_LEN, `${name}: no reply length for ${k}`);
+            if (k === 'pm:6b') continue; // read by hidForceCurveStep, not a field
             assert.ok(k in HID_DECODERS, `${name}: no decoder for ${k}`);
             assert.ok(REPLY_LEN[k] >= HID_DECODERS[k][0], `${name}: ${k} spec length below decoder minimum`);
         }
@@ -217,7 +218,7 @@ test('errorValue (0x1A 0xC9) is LSB-first: the recorded reply reads 128, as on t
     assert.deepEqual(decode('11 1a 04 c9 02 80 00'), { errorValue: 128 });
 });
 
-test('every decoder (sent or waiting for live verification) emits only pm5fields keys', () => {
+test('every decoder (sent, or heart rate waiting for a belt) emits only pm5fields keys', () => {
     const { pm5fields } = createRequire(import.meta.url)('../lib/pm5-fields.js');
     for (const [k, [, decode]] of Object.entries(HID_DECODERS)) {
         assert.ok(k in REPLY_LEN, `no reply length for ${k}`);
@@ -265,6 +266,50 @@ test('hidEventType: stroke frame replies (even cut short) and stroke stats are s
     assert.equal(type('01 b4 03 00 00 58 1a 03 bf 01 01'), 'stroke');
     assert.equal(type('01 b4 03 00 00 58'), 'stroke');            // cut before the 0x1A part
     assert.equal(type(RECORDED.workout), 'workout');              // has b4 too, but starts with a0
-    // Rotating frame: stroke stats + error value (recorded, firmware 178).
-    assert.equal(type('01 1a 16 6e 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 c9 02 00 00'), 'stroke');
+    // Stroke frame: power, then stroke state, stroke stats, force plot (empty) and error value.
+    assert.equal(type('01 b4 03 00 00 58 1a 1c bf 01 01 6e 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 6b 01 00 c9 02 00 00'), 'stroke');
+});
+
+// One stroke's 0x6B reads via 0x1A, monitor C, firmware 178 (--dump, Dec
+// 2026), read after the drive. The 4th says 0 bytes; the bytes after its
+// count are stale and must be ignored.
+const FORCE_READS = [
+    '20 14 00 14 00 2c 00 54 00 54 00 62 00 71 00 77 00 77 00 7d 00 86 00 87 00 87 00 89 00 8e 00 8f 00',
+    '20 8f 00 8f 00 92 00 8e 00 88 00 86 00 85 00 7f 00 7f 00 83 00 7b 00 77 00 77 00 73 00 74 00 71 00',
+    '1c 6f 00 6b 00 6b 00 6d 00 64 00 5f 00 57 00 4c 00 40 00 32 00 23 00 13 00 07 00 06 00 00 74 00 71',
+    '00 00 00 00 6b 00 6b 00 6d 00 64 00 5f 00 57 00 4c 00 40 00 32 00 23 00 13 00 07 00 06 74 00 71 00',
+].map(bytes);
+const FORCE_CURVE = [20, 20, 44, 84, 84, 98, 113, 119, 119, 125, 134, 135, 135, 137, 142, 143, 143, 143, 146, 142,
+    136, 134, 133, 127, 127, 131, 123, 119, 119, 115, 116, 113, 111, 107, 107, 109, 100, 95, 87, 76, 64, 50, 35,
+    19, 7, 6];
+
+test('hidForceCurveStep joins a stroke\'s 0x6B reads and finishes at the empty one (recorded)', () => {
+    const curve = { values: [] };
+    const out = FORCE_READS.map(b => hidForceCurveStep(curve, b, 4)); // 4 = recovery
+    assert.deepEqual(out.slice(0, 3), [null, null, null]);
+    assert.deepEqual(out[3], FORCE_CURVE);
+    assert.equal(Math.max(...out[3]), 146);  // lbf, a normal peak
+    assert.deepEqual(curve.values, []);      // ready for the next stroke
+    assert.equal(hidForceCurveStep(curve, FORCE_READS[3], 4), null); // nothing collected: no curve
+});
+
+test('hidForceCurveStep waits out an empty read mid-drive or without a stroke state', () => {
+    const curve = { values: [] };
+    hidForceCurveStep(curve, FORCE_READS[0], 2);
+    assert.equal(hidForceCurveStep(curve, FORCE_READS[3], 2), null);         // still driving
+    hidForceCurveStep(curve, FORCE_READS[1], 2);
+    assert.equal(hidForceCurveStep(curve, FORCE_READS[3], undefined), null); // reply cut before 0xBF
+    hidForceCurveStep(curve, FORCE_READS[2], 3);
+    assert.deepEqual(hidForceCurveStep(curve, FORCE_READS[3], 3), FORCE_CURVE);
+    assert.equal(hidForceCurveStep(curve, undefined, 4), null);              // no 0x6B in the reply
+});
+
+test('hidForceCurveStep ends a curve when the next drive starts, so two strokes never merge', () => {
+    const curve = { values: [] };
+    hidForceCurveStep(curve, FORCE_READS[0], 2);
+    hidForceCurveStep(curve, FORCE_READS[1], 3);
+    hidForceCurveStep(curve, FORCE_READS[2], 4);                  // no empty read before the next drive
+    assert.deepEqual(hidForceCurveStep(curve, FORCE_READS[0], 2), FORCE_CURVE); // next drive: old curve out
+    assert.equal(curve.values.length, 16);                        // this reply's points start the next curve
+    assert.equal(hidForceCurveStep(curve, FORCE_READS[1], 2), null); // still the same drive
 });

@@ -86,7 +86,8 @@ matters — no module system):
    lifecycle, and binary parsing of each characteristic's byte layout. Zero DOM
    dependencies. On real hardware every rowing sub-message arrives multiplexed
    on characteristic 0x0080, so all data is dispatched under one event type,
-   `multiplexed-information`; `_cbMultiplexedInformation` demuxes by a leading
+   `multiplexed-information`, apart from the force curve (0x003d, not
+   multiplexed), which is its own `force-curve` event; `_cbMultiplexedInformation` demuxes by a leading
    type-id byte and reuses the same `_cb*`/`_extract*` methods with a
    `multiplexed=true` flag (that byte shifts every field by one, and each
    characteristic's multiplexed encoding also adds or drops a few fields — see
@@ -94,12 +95,12 @@ matters — no module system):
 2. **`lib/pm5-hid.js`** — `PM5HID`, an `EventTarget` subclass wrapping Web HID.
    Owns the CSAFE-over-USB protocol: builds/sends command frames (byte-stuffing,
    XOR checksum), parses responses, and polls at 100 ms. Dispatches its data
-   as `workout` and `stroke` events, and one-off device info (read at connect)
+   as `workout`, `stroke` and `force-curve` events, and one-off device info (read at connect)
    as the `connected` event's data. Also zero DOM dependencies. Framing,
    parsing and the `HID_DECODERS` table are pure top-level functions, exported
    for `test/pm5-hid.test.mjs` and the `internal-tools` hid-probe. The polling
-   schedule, the firmware quirks seen on real hardware, and which commands are
-   still unverified are in **`docs/hid.md`**. Read it before touching this
+   schedule, the firmware quirks seen on real hardware, and what each
+   command returned on a working erg are in **`docs/hid.md`**. Read it before touching this
    file. Its `pace` field
    (`CSAFE_GETPACE_CMD`, 0xA6) needs **no scaling** — the raw u16 is already
    whole seconds/500m (CSAFE spec Appendix B: pace display resolution is
@@ -135,11 +136,9 @@ matters — no module system):
      demuxes distinct sub-messages onto that one event type rather than
      bundling every field into a single dispatch (see Protocol notes). HID
      synthesizes a `workout` and a `stroke` event per sample, the two
-     event types the real USB transport emits. `stroke` carries `power`,
-     `strokePower`, `currentPace`, `strokeRate` and `strokeCaloricBurnRate`
-     (from `calPerHour`), but no `strokeState`, since samples don't carry
-     one. Some of these are still unverified on real USB hardware (see
-     `docs/hid.md`).
+     event types the real USB transport emits. `stroke` carries only `power`, with no
+     `strokeState`, since samples don't carry one. The PM5 answers none of
+     the per-stroke pace/rate/calorie gets over USB (see `docs/hid.md`).
    - **Raw events** (`events`/`loadEvents`, same pre-loaded-or-async
      shape) — used verbatim, no synthesis, since each entry already carries
      the real dispatched type/data. This is what a full-fidelity recording
@@ -280,7 +279,8 @@ matters — no module system):
    `setField` passes `event.data.ergMachineType` through to every field's
    `printable` call so pace fields can use it (see `pm5-fields.js` above) —
    harmless for every other field, which just ignores the extra argument.
-   Clicking a field row toggles `.highlight`. A `<select id="mock-speed">`
+   Clicking a field row toggles `.highlight`. A `forceCurve` value is also
+   drawn as an SVG line in its card (`drawForceCurve`). A `<select id="mock-speed">`
    (hidden unless Mock is selected) sets the initial `speed` when building
    `PM5Mock` and calls its `setSpeed()` live on change — the one Mock-specific
    control, since `setSpeed` isn't part of the shared transport interface.
@@ -339,9 +339,12 @@ For a full-fidelity source: write a sibling module to
   cross-references the equivalent CSAFE command. Non-multiplexed and multiplexed
   payloads for the same characteristic are **not** byte-identical — some fields
   shift or drop when multiplexed (see the `o`/`p`/`s` offset variables). When
-  adding or fixing a field, check both code paths. `force-curve-data` (0x003d)
-  is deliberately unhandled for now: only firmware 1xx monitors have it (the
-  0–39 line, the spec's "PM5v1", doesn't), and its data is unverified (#23).
+  adding or fixing a field, check both code paths. The force curve (0x003d) only
+  exists on firmware 1xx monitors (the 0–39 line, the spec's "PM5v1",
+  doesn't), so `force-curve` is an optional event type: subscribing to it
+  where it's missing logs instead of rejecting. Both transports emit the same
+  `force-curve` event, `{ forceCurve: [lbf…], strokeCount, t }`; over USB
+  every monitor has it (0x6B). Formats in `docs/ble.md` and `docs/hid.md`.
   The three test monitors and what each supports are in **`docs/monitors.md`**. `#openGatt()`'s `device.gatt.connect()` call is wrapped in a 15s
   `withTimeout()` (module-level pure helper, exported via the same
   `typeof module` shim as `pm5-hid.js`'s `hidPaceSeconds`, pinned by
@@ -365,7 +368,7 @@ For a full-fidelity source: write a sibling module to
   rejected command, and the 0x7e/0x7f length byte
   is wrong unless the wrapper comes first. Details, and how to probe a
   command without a browser, are in `docs/hid.md`. `docs/hid-live-test.md`
-  lists what still needs checking on a working erg.
+  is how to re-run the checks on a working erg (done Dec 2026, bar heart rate).
 - **Mock (`pm5-mock.js`)**: not a protocol at all — it's a data replay engine.
   The interesting design point is the separation between the replay engine
   (a single flat raw-event list, transport/source-agnostic) and where that

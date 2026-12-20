@@ -207,3 +207,17 @@ main {
         grid-template-columns: 1fr;
     }
 }
+
+/* Latest force curve (drawForceCurve in app.js). */
+.force-curve {
+    display: block;
+    width: 100%;
+    height: 6rem;
+    margin-top: 0.5rem;
+}
+.force-curve polyline {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+}

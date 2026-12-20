@@ -179,3 +179,74 @@ test('a remove right after an add stops only once the start has finished', async
     await Promise.all([added, removed]);
     assert.deepEqual(m.calls, ['start', 'stop']);
 });
+
+// One stroke from monitor C (firmware 178), rowing (ble-dump, Dec 2026): its
+// stroke data (0x0035: stroke 2, peak 142.5 lbf), then its force curve in six
+// 0x003D notifications.
+const hexBytes = hex => hex.split(' ').map(h => parseInt(h, 16));
+const STROKE_DATA = hexBytes('4d 01 00 85 00 00 88 4b 8f 00 cb 03 91 05 f7 03 c5 11 02 00');
+const CURVE_NOTIFICATIONS = [
+    '69 00 05 00 05 00 20 00 45 00 58 00 58 00 62 00 69 00 6f 00',
+    '69 01 6f 00 7c 00 82 00 87 00 87 00 8a 00 88 00 86 00 8d 00',
+    '69 02 8d 00 8e 00 8c 00 8e 00 85 00 86 00 83 00 83 00 89 00',
+    '69 03 82 00 7f 00 77 00 74 00 77 00 6d 00 6c 00 6b 00 6a 00',
+    '69 04 65 00 65 00 60 00 57 00 57 00 4c 00 46 00 39 00 2f 00',
+    '63 05 1c 00 0d 00 01 00',
+].map(hexBytes);
+
+test('force curve: six recorded notifications make one curve, tagged with the stroke data before it', () => {
+    const { bleForceCurveStep } = createRequire(import.meta.url)('../lib/pm5-ble.js');
+    const m = new PM5();
+    const got = [];
+    EventTarget.prototype.addEventListener.call(m, 'force-curve', e => got.push(e.data)); // no GATT here
+    m._cbStrokeData(ev(STROKE_DATA));
+    for (const v of CURVE_NOTIFICATIONS) m._cbForceCurveData(ev(v));
+    assert.equal(got.length, 1);
+    assert.equal(got[0].forceCurve.length, 48);
+    assert.equal(Math.max(...got[0].forceCurve), 142); // = the stroke's peak force, 142.5 lbf
+    assert.equal(got[0].strokeCount, 2);
+    assert.equal(typeof got[0].t, 'number');
+
+    // A missing notification drops that curve; the next one still comes through.
+    const curve = { values: [], next: -1 };
+    const out = CURVE_NOTIFICATIONS.filter((_, i) => i !== 2).map(v => bleForceCurveStep(curve, v));
+    assert.ok(out.every(x => x === null));
+    const again = CURVE_NOTIFICATIONS.map(v => bleForceCurveStep(curve, v));
+    assert.equal(again[5].length, 48);
+});
+
+// A PM5 whose notification setup fails with `err` for the force curve and
+// succeeds for everything else; records what was started and stopped.
+const curvePm5 = err => {
+    const m = new PM5();
+    m.started = []; m.stopped = [];
+    m._setupCharacteristicValueListener = async c => {
+        if (err && c.id.startsWith('ce06003d')) throw err;
+        m.started.push(c.id.slice(4, 8));
+    };
+    m._teardownCharacteristicValueListener = async c => { m.stopped.push(c.id.slice(4, 8)); };
+    m.connected = () => true;
+    return m;
+};
+
+test('force curve is optional: a missing characteristic resolves, other errors still reject', async () => {
+    assert.ok(PM5.MESSAGE_EVENTS.includes('force-curve'));
+    const log = console.log; console.log = () => {};
+    try {
+        const missing = Object.assign(new Error('no 0x003D'), { name: 'NotFoundError' });
+        await curvePm5(missing).addEventListener('force-curve', () => {});
+        await assert.rejects(curvePm5(new Error('GATT operation already in progress')).addEventListener('force-curve', () => {}),
+            /already in progress/);
+    } finally { console.log = log; }
+});
+
+test('subscribing to force-curve alone also starts the multiplexed stroke data, and stops it after', async () => {
+    const m = curvePm5(null);
+    const cb = () => {};
+    await m.addEventListener('force-curve', cb);
+    await m._typeOps.get('multiplexed-information');
+    assert.deepEqual(m.started.sort(), ['003d', '0080']);
+    await m.removeEventListener('force-curve', cb);
+    await m._typeOps.get('multiplexed-information');
+    assert.deepEqual(m.stopped.sort(), ['003d', '0080']);
+});

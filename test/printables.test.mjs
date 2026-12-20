@@ -67,26 +67,19 @@ test('BLE additional status 3, logged workout and device-info keys have fields',
 });
 
 test('HID PM-specific formatters', () => {
-    assert.equal(pm5printables.rpm(1000), '1000 rpm');
     assert.equal(pm5printables.percent(85), '85%');
+    assert.equal(pm5fields.impulseDriveForce.printable(69.34), '69.3 lbf·s');
+    assert.equal(pm5fields.forceCurve.printable([5, 142, 1]), '3 pts, peak 142 lbf');
     assert.equal(pm5fields.restAverageHeartRate.printable(0), 'N/A');
-    assert.equal(pm5fields.targetPaceTime.printable(121), '2:01/500m');
 });
 
 test('Appendix A enum labels for HID PM-specific fields', () => {
     assert.equal(pm5printables.operationalState(2), 'Workout');
     assert.equal(pm5printables.operationalState(100), 'Drag factor calibration');
-    assert.equal(pm5printables.strokeRateState(3), 'Decreasing');
-    assert.equal(pm5printables.screenType(1), 'Workout');
-    assert.equal(pm5printables.screenStatus(2), 'In progress');
-    assert.equal(pm5printables.statusType(6), 'Flywheel');
     assert.equal(pm5printables.hrmStatus(2), 'Paired');
     assert.equal(pm5printables.displayType(0), 'Standard');
     assert.equal(pm5printables.displayUnits(1), 'Pace');
-    assert.equal(pm5printables.cpuTickRate(4), '128 ticks/s');
-    assert.equal(pm5printables.dfCalibrationVerified(1), 'Yes');
-    for (const f of ['operationalState', 'strokeRateState', 'screenType', 'screenStatus', 'statusType',
-                     'hrmStatus', 'displayType', 'displayUnits', 'cpuTickRate', 'dfCalibrationVerified']) {
+    for (const f of ['operationalState', 'hrmStatus', 'displayType', 'displayUnits']) {
         assert.equal(pm5printables[f](999), 'unknown', f);
     }
     assert.equal(pm5fields.extendedHrmStatus.printable(1), 'Discovery');

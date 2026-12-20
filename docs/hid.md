@@ -18,11 +18,11 @@ that the CSAFE spec (`docs/csafe-spec.txt`, see README) doesn't say.
   `pm5-fields.js`; enums the spec doesn't define print raw. Keys
   reuse the BLE names wherever the quantity matches (`elapsedTime`,
   `intervalType`, `driveLength`, …), so apps get the same field from either
-  transport. Unknown keys are skipped.
+  transport. Unknown keys are skipped. Only commands that answered on
+  hardware have decoders, plus heart rate (not checked yet).
 - **Frames:** `HID_CONNECT_FRAMES`, `HID_STROKE_FRAME`, `HID_WORKOUT_FRAME`
-  and `HID_ROTATING_FRAMES`. Each is a list of command byte arrays. They send
-  **only commands confirmed on hardware** (pinned by a test). See "Waiting
-  for live verification" below.
+  and `hidErgNumberFrame`. Each is a list of command byte arrays. They send
+  **only commands confirmed on hardware** (pinned by a test).
 - **`PM5HID`:** the transport class. It handles Web HID I/O, the poll timer and
   event dispatch.
 
@@ -31,23 +31,40 @@ that the CSAFE spec (`docs/csafe-spec.txt`, see README) doesn't say.
 | When | Frame | Event |
 |---|---|---|
 | Once, on connect | reset, then each of `HID_CONNECT_FRAMES`, then `GET_ERG_NUMBER` (it needs the HW address) | merged into `connected` data |
-| Ticks 1, 3 and 4 of every 5 (100 ms each) | `HID_STROKE_FRAME` | `stroke` |
+| Ticks 1–4 of every 5 (100 ms each) | `HID_STROKE_FRAME`: power, then via 0x1A stroke state, stroke stats (0x6E), one force-plot read (0x6B) and the error value | `stroke`, and `force-curve` when a curve completes |
 | Tick 0 of every 5 (every 500 ms) | `HID_WORKOUT_FRAME` | `workout` |
-| Tick 2 of every 5 | the next of `HID_ROTATING_FRAMES` (one frame for now: stroke stats and error value) | `stroke` |
 
-A reply is a `stroke` event if it contains `pm:bf` (stroke state), stroke
-stats (`pm:6e`), or power (`b4`) without work time (`a0`), so a stroke reply
+A reply is a `stroke` event if it contains `pm:bf` (stroke state) or
+power (`b4`) without work time (`a0`), so a stroke reply
 cut short still counts (`hidEventType`). Anything else is a `workout` event. `workout`
 events include `status`, the PM's CSAFE state.
 
+**Force curve:** each stroke-frame reply's 0x6B part goes through
+`hidForceCurveStep`, which collects the points (up to 16 per read). A curve
+is done at the first empty read once it has points and the stroke state
+isn't 2 (driving), so an empty read mid-drive doesn't cut it, or when the
+next drive starts first, so two strokes never merge. The
+`force-curve` event is `{ forceCurve: [lbf…], strokeCount, t }`:
+`strokeCount` comes from 0x6E in the same reply (its drive counter goes up
+as the drive ends; restarts each interval), `t` is ms since connect.
+Bluetooth sends the same event (`docs/ble.md`).
+
 `ergMachineType` (0xED) is sent in the workout frame, alongside pace, so
 `pm5printables.pace` can show `/1000m` on a BikeErg over HID too.
+
+The workout frame also carries PM 0xA0 and 0xCF through 0x1A, as
+`displayTime` and `restTime`. `displayTime` is the time on the PM5's
+screen, so it counts down in a timed piece; elapsed time is the standard
+`workTime`. PM 0xA3 (`distance`, to 0.1 m) is decoded but not sent: it was
+only checked in a timed piece, and if it follows the screen like 0xA0 it
+would count down in a fixed-distance piece. Apps read `distance` before
+`workDistance`, so it stays out until that's checked (#27).
 
 ## Hardware findings (monitor C: HW 613, firmware 8200-000372-169)
 
 Monitors are listed in `docs/monitors.md`. Firmware 39 (monitor A, HW 412)
 answers every command the transport sends, idle: both connect frames,
-`GET_ERG_NUMBER`, and the stroke, workout and rotating frames, with no
+`GET_ERG_NUMBER`, and the stroke and workout frames, with no
 rejection and error value 0.
 
 
@@ -93,41 +110,34 @@ rejection and error value 0.
 - **Firmware 178 behaves the same.** After the PM5 was updated to
   8200-000372-178.069, connect and polling were unchanged, and `--verify`
   showed the same 60 commands rejected while idle.
-- **Commands that need a live workout:** about 60 PM gets were rejected by a
-  PM5 that wasn't attached to an erg, both idle and during Just Row. Their
-  decoders are written from the spec, but they aren't sent. See below.
+- **Most PM gets don't exist on these firmwares.** About 50 PM gets from the
+  spec were rejected through 0x7E and 0x7F and answered empty through 0x1A,
+  on all three monitors (firmware 39 and 178), idle, rowing and resting
+  (Dec 2026 dumps, see below). Their decoders were removed. The list stays in
+  hid-probe's `verify.mjs`, to re-check a new firmware.
 - **Left out:**
   - `GET_CURRENT_WORKOUT_HASH` (0x72): the PM5 drops the whole frame and
     never replies.
   - `GET_HEARTBEATDATA` (0x6C): it drains a buffer the way the force plot
     does, so it's tracked with that in #23.
 
-## Waiting for live verification
+## Checked on a working erg (Dec 2026)
 
-These have decoders in `HID_DECODERS` (marked unverified) and `pm5fields`
-entries, but no frame sends them. Once `docs/hid-live-test.md` confirms one,
-add it to the frame named here and add its key to `CONFIRMED` in `test/pm5-hid.test.mjs`. Use `hidCfg(cmd)` for
-0x7E, or `hidPm(0x7f, cmd)`. Check the reply still fits (the test does).
+`hid-probe --dump` on monitors A, B and C during 2 × 1:00 work / 1:00 rest
+(variable intervals), cross-checked against the standard commands in the
+same reply and against each monitor's Bluetooth dump of the same workout.
 
-- **Workout frame (units only):** PM 0xA0 work time, 0xA3 work distance and
-  0xCF rest time answer, but their units are assumed. They're left out
-  because `elapsedTime`/`distance` are what apps read first. Put them back
-  in the 0x1A part of `HID_WORKOUT_FRAME` once the dump's units frames
-  confirm them.
-- **Connect frame:** 0x81 HW version, 0x83 tick timebase, 0x9D CPU tick rate,
-  0x8C language, 0xEB calibration verified; users 0x52, 0x54, 0x55, 0x56,
-  0x57 (take a user number).
-- **Stroke frame:** 0xEC flywheel speed, 0xA8 stroke pace, 0xA9 stroke
-  power, 0xAA caloric burn rate, 0xB3 stroke rate, 0xC0 stroke rate state,
-  0xC2 encoder period, 0xC7 tick time.
-- **New rotating frame, totals:** 0xAF, 0xB0, 0xB1, 0xB2, 0xB5, 0xA4, 0xA1,
-  0xA5, 0xE8, 0xE9, 0xBE. Add 0xED too, since 0xAF is a pace.
-- **New rotating frame, splits:** 0xAB, 0xAC, 0xAD, 0xAE, 0xB4, 0xB9, 0xBA,
-  0xBB, 0xBC, plus 0xED.
-- **Existing rotating frame:** rest 0xA2, 0xA6, 0xA7, 0xBD; heart rate 0xB6,
-  0xB7, 0xB8, 0xC3; state 0x93, 0x8F, 0x86.
-- **New rotating frame, device:** 0x97, 0x84, 0xEA, 0x85, 0x92, 0xC8, 0xCA,
-  0xCB, 0xCC, 0xCD, 0x99.
+| Command (via 0x1A) | Finding |
+|---|---|
+| 0x6E `GET_STROKESTATS` | **LSB-first**, though the spec says MSB-first. Distances, times and stroke count match BLE's stroke data (0x0035). Peak and average force are ×0.01 lbf (peak 134 vs BLE 129–147). Impulse is ×0.01 lbf·s: it has no BLE counterpart, but it matches average force × drive time to within ~1 lbf·s (69.3 vs 93.85 × 0.73 = 68.5). Work per stroke is whole joules (~470–510 J; BLE says ~480–520 J in 0.1 J). |
+| 0xA0 `GET_WORKTIME` | The time the PM5 shows: **counts down** in a timed interval (21.04 s while standard 0xA0 said 38 s elapsed of 1:00). The 4-byte value holds only whole seconds (×0.01 s, always a multiple of 100); the 5th byte adds the hundredths. |
+| 0xA3 `GET_WORKDISTANCE` | ×0.1 m, matching standard 0xA1. The 4-byte value holds only whole metres; the 5th byte adds the tenths. Resets each interval, like 0xA1. |
+| 0xCF `GET_RESTTIME` | **Whole seconds**, counting down: 60 at the start of each 1:00 rest (read once per rest, 6 rests). |
+| 0x6B `GET_FORCEPLOTDATA` | Returns the force curve on **all three monitors**, firmware 39 included (BLE has it on C only): 43–47 points per stroke, 16-bit, in lbs, peak ~140 like BLE's peak force. Read after each drive until it answers 0 bytes. The transport reads it every stroke-frame poll, during the drive too (see Polling). |
+| Every other PM get in the spec, except heart rate | No answer on any route on any monitor (above). |
+
+Heart rate (0xB6, 0xB7, 0xB8, 0xC3, 0x84, 0xEA) wasn't tried: it needs a
+belt. Its decoders are kept, unsent.
 
 ## Probing a command
 
@@ -136,7 +146,7 @@ using this file's framing code:
 
 ```
 node probe.mjs 7e 01 ed            # PM_GET_ERGMACHINETYPE via GETPMCFG
-node probe.mjs --verify stroke     # try each unverified stroke command
+node probe.mjs --verify stroke     # try each stroke command the spec lists
 node probe.mjs --dump              # everything, over a short interval workout
 ```
 
