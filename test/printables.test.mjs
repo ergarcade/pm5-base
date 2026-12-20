@@ -37,7 +37,7 @@ test('pace defaults to /500m for a non-bike ergMachineType (e.g. rower, ski)', (
 });
 
 test('pace doubles the raw value and switches to /1000m for every bike ergMachineType', () => {
-    for (const bike of [192, 193, 194, 207]) {
+    for (const bike of [192, 193, 194, 207, 226]) {
         assert.equal(pm5printables.pace(125, bike), '4:10/1000m');
     }
 });
@@ -64,4 +64,51 @@ test('BLE additional status 3, logged workout and device-info keys have fields',
     assert.equal(pm5printables.operationalState(99), 'unknown');
     assert.equal(pm5fields.batteryLevelPercent.printable(87), '87%');
     assert.equal(pm5fields.attMtu.printable(247), '247 bytes');
+});
+
+test('HID PM-specific formatters', () => {
+    assert.equal(pm5printables.percent(85), '85%');
+    assert.equal(pm5fields.impulseDriveForce.printable(69.34), '69.3 lbf·s');
+    assert.equal(pm5fields.forceCurve.printable([5, 142, 1]), '3 pts, peak 142 lbf');
+    assert.equal(pm5fields.restAverageHeartRate.printable(0), 'N/A');
+});
+
+test('Appendix A enum labels for HID PM-specific fields', () => {
+    assert.equal(pm5printables.operationalState(2), 'Workout');
+    assert.equal(pm5printables.operationalState(100), 'Drag factor calibration');
+    assert.equal(pm5printables.hrmStatus(2), 'Paired');
+    assert.equal(pm5printables.displayType(0), 'Standard');
+    assert.equal(pm5printables.displayUnits(1), 'Pace');
+    for (const f of ['operationalState', 'hrmStatus', 'displayType', 'displayUnits']) {
+        assert.equal(pm5printables[f](999), 'unknown', f);
+    }
+    assert.equal(pm5fields.extendedHrmStatus.printable(1), 'Discovery');
+});
+
+test('workoutType and ergMachineType cover the spec\'s full enums', () => {
+    assert.equal(pm5printables.workoutType(13), 'Fixed watt-min, interval');
+    assert.equal(pm5printables.ergMachineType(226), 'Multi-erg bike');
+    assert.equal(pm5printables.ergMachineType(208), ''); // not a machine type (the old 'Num' entry)
+});
+
+test('every transport\'s connected (device info) keys have a pm5fields entry', () => {
+    const keys = [
+        'model', 'firmwareVersion', 'serial',                                       // HID, Mock
+        'serialNumber', 'hardwareRevision', 'firmwareRevision', 'manufacturerName', // BLE
+    ];
+    for (const k of keys) assert.ok(k in pm5fields, `missing ${k}`);
+    assert.equal(pm5fields.csafeUnits.printable(1), 'Imperial');
+    assert.equal(pm5fields.odometer.printable(1234), (1234).toLocaleString() + 'm');
+});
+
+test('no key is defined twice in pm5printables or pm5fields (the later copy would silently win)', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const src = await readFile(new URL('../lib/pm5-fields.js', import.meta.url), 'utf8');
+    for (const name of ['pm5printables', 'pm5fields']) {
+        const start = src.indexOf(`const ${name} = {`);
+        const body = src.slice(start, src.indexOf('\n};', start));
+        const keys = [...body.matchAll(/^    (\w+)\s*(?::|\()/gm)].map(m => m[1]);
+        const dupes = keys.filter((k, i) => keys.indexOf(k) !== i);
+        assert.deepEqual(dupes, [], `${name} defines ${dupes.join(', ')} twice`);
+    }
 });

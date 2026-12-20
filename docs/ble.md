@@ -48,7 +48,33 @@ interface, so call them as `monitor.setStatusRate?.(3)`.
   `ergMachineType`. It's sent after a workout is logged.
 - **0x42:** split watt-minutes, sent at a split.
 
-## Hardware findings (PM5, firmware 8200-000372-178.069, idle, no erg)
+## Hardware findings across monitors (idle, no erg)
+
+From `tools/ble-dump` on all three monitors (`docs/monitors.md`, #26):
+
+- **Only firmware 1xx has the force curve.** Monitor C (HW 613, firmware
+  178.069) lists `0x003D`; A and B (HW 412 and 502, firmware 39.069) don't.
+  While rowing (Dec 2026) C sends one curve per stroke as several
+  notifications. Byte 0: high nibble = notifications in this curve, low
+  nibble = 16-bit values in this one (up to 9). Byte 1: sequence number,
+  from 0. Then the values, LSB-first, in lbs. A curve is 42–50 values, and
+  its maximum equals the stroke's peak drive force in `0x0035`, which comes
+  ~100 ms before it. `bleForceCurveStep` joins the notifications; the
+  `force-curve` event is `{ forceCurve: [lbf…], strokeCount, t }`, with the
+  stroke count from that stroke data and `t` in ms since connect. A gap in
+  the sequence drops the curve. Subscribing to `force-curve` also keeps the
+  multiplexed stroke data running, for that stroke count. `force-curve` is
+  in `MESSAGE_EVENTS`, but subscribing to it on A or B just logs that it
+  isn't there (`NotFoundError`); any other error still rejects. Over USB,
+  every monitor has the force curve (`docs/hid.md`).
+- **Firmware 39 lacks everything the spec gates to 150+**: device info
+  `0x0011` and `0x0016`–`0x0018`, rowing `0x003E`, `0x003F` and `0x0042`.
+  It also has no FTMS or C2 heart-rate service. `pm5-ble.js` skips what's
+  missing, so these monitors still connect.
+- **No monitor has `0x003C`** (additional end-of-workout summary 2).
+- `setStatusRate(3)` is accepted on all three (reads back 1 before).
+
+## Hardware findings (monitor C: HW 613, firmware 8200-000372-178.069, idle, no erg)
 
 - **The PM5 may not advertise the discovery service (`ce060000`).** After a
   power cycle it advertised FTMS (`0x1826`) and device info (`ce060010`)
