@@ -283,33 +283,52 @@ const FORCE_CURVE = [20, 20, 44, 84, 84, 98, 113, 119, 119, 125, 134, 135, 135, 
     136, 134, 133, 127, 127, 131, 123, 119, 119, 115, 116, 113, 111, 107, 107, 109, 100, 95, 87, 76, 64, 50, 35,
     19, 7, 6];
 
-test('hidForceCurveStep joins a stroke\'s 0x6B reads and finishes at the empty one (recorded)', () => {
+// Runs [strokeState, read] pairs through one curve; returns the finished curves.
+const runCurve = (steps, curve = { values: [] }) =>
+    steps.map(([state, read]) => hidForceCurveStep(curve, read, state)).filter(Boolean);
+// A read of k points (values 1..k), like the PM5's count-then-values reply.
+const pts = k => [k * 2, ...Array.from({ length: k }, (_, i) => [i + 1, 0]).flat()];
+
+test('hidForceCurveStep joins a stroke\'s 0x6B reads and finishes at the empty one after the drive (recorded)', () => {
     const curve = { values: [] };
-    const out = FORCE_READS.map(b => hidForceCurveStep(curve, b, 4)); // 4 = recovery
+    const out = [[2, FORCE_READS[0]], [3, FORCE_READS[1]], [4, FORCE_READS[2]], [4, FORCE_READS[3]]]
+        .map(([st, b]) => hidForceCurveStep(curve, b, st));
     assert.deepEqual(out.slice(0, 3), [null, null, null]);
     assert.deepEqual(out[3], FORCE_CURVE);
     assert.equal(Math.max(...out[3]), 146);  // lbf, a normal peak
     assert.deepEqual(curve.values, []);      // ready for the next stroke
     assert.equal(hidForceCurveStep(curve, FORCE_READS[3], 4), null); // nothing collected: no curve
+    assert.equal(hidForceCurveStep(curve, undefined, 4), null);      // no 0x6B in the reply
 });
 
-test('hidForceCurveStep waits out an empty read mid-drive or without a stroke state', () => {
+test('hidForceCurveStep waits out an empty read mid-drive, in the dwell, or without a stroke state', () => {
     const curve = { values: [] };
     hidForceCurveStep(curve, FORCE_READS[0], 2);
     assert.equal(hidForceCurveStep(curve, FORCE_READS[3], 2), null);         // still driving
     hidForceCurveStep(curve, FORCE_READS[1], 2);
     assert.equal(hidForceCurveStep(curve, FORCE_READS[3], undefined), null); // reply cut before 0xBF
     hidForceCurveStep(curve, FORCE_READS[2], 3);
-    assert.deepEqual(hidForceCurveStep(curve, FORCE_READS[3], 3), FORCE_CURVE);
-    assert.equal(hidForceCurveStep(curve, undefined, 4), null);              // no 0x6B in the reply
+    assert.equal(hidForceCurveStep(curve, FORCE_READS[3], 3), null);         // dwell: last point still to come
+    assert.deepEqual(hidForceCurveStep(curve, FORCE_READS[3], 4), FORCE_CURVE);
 });
 
-test('hidForceCurveStep ends a curve when the next drive starts, so two strokes never merge', () => {
-    const curve = { values: [] };
-    hidForceCurveStep(curve, FORCE_READS[0], 2);
-    hidForceCurveStep(curve, FORCE_READS[1], 3);
-    hidForceCurveStep(curve, FORCE_READS[2], 4);                  // no empty read before the next drive
-    assert.deepEqual(hidForceCurveStep(curve, FORCE_READS[0], 2), FORCE_CURVE); // next drive: old curve out
-    assert.equal(curve.values.length, 16);                        // this reply's points start the next curve
-    assert.equal(hidForceCurveStep(curve, FORCE_READS[1], 2), null); // still the same drive
+// Read sequences traced on monitor A (firmware 39, Jan 2027, --force-trace),
+// one stroke-frame poll each; these used to give a 1-2 point curve.
+test('hidForceCurveStep keeps the point that lands after an empty dwell read (traced)', () => {
+    const steps = [[4, pts(0)], [2, pts(5)], [2, pts(6)], [2, pts(6)], [2, pts(13)], [2, pts(7)], [2, pts(6)],
+        [3, pts(0)], [4, pts(1)], [4, pts(0)], [4, pts(0)]];
+    assert.deepEqual(runCurve(steps).map(c => c.length), [44]);
+});
+
+test('hidForceCurveStep keeps points that land before strokeState says 2 (traced)', () => {
+    const steps = [[2, pts(13)], [3, pts(3)], [4, pts(1)], [4, pts(0)],             // previous stroke
+        [4, pts(0)], [4, pts(2)], [2, pts(6)], [2, pts(6)], [2, pts(13)], [2, pts(7)], [2, pts(6)],
+        [3, pts(3)], [4, pts(1)], [4, pts(0)]];
+    const curves = runCurve(steps);
+    assert.deepEqual(curves.map(c => c.length), [17, 44]);
+    assert.deepEqual(curves[1].slice(0, 3), [1, 2, 1]); // the two early points lead the curve
+});
+
+test('hidForceCurveStep finishes the last stroke when the piece ends (state back to 1)', () => {
+    assert.deepEqual(runCurve([[2, pts(13)], [3, pts(5)], [1, pts(0)]]).map(c => c.length), [18]);
 });

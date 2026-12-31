@@ -280,7 +280,7 @@ matters — no module system):
    `printable` call so pace fields can use it (see `pm5-fields.js` above) —
    harmless for every other field, which just ignores the extra argument.
    Clicking a field row toggles `.highlight`. A `forceCurve` value is also
-   drawn as an SVG line in its card (`drawForceCurve`). A `<select id="mock-speed">`
+   drawn as an SVG line in its card (`drawForceCurve`), on a scale that only grows (most points and highest peak since Connect) with a gridline every 50 lbf, so strokes compare at a glance. A `<select id="mock-speed">`
    (hidden unless Mock is selected) sets the initial `speed` when building
    `PM5Mock` and calls its `setSpeed()` live on change — the one Mock-specific
    control, since `setSpeed` isn't part of the shared transport interface.

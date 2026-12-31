@@ -40,10 +40,16 @@ cut short still counts (`hidEventType`). Anything else is a `workout` event. `wo
 events include `status`, the PM's CSAFE state.
 
 **Force curve:** each stroke-frame reply's 0x6B part goes through
-`hidForceCurveStep`, which collects the points (up to 16 per read). A curve
-is done at the first empty read once it has points and the stroke state
-isn't 2 (driving), so an empty read mid-drive doesn't cut it, or when the
-next drive starts first, so two strokes never merge. The
+`hidForceCurveStep`, which collects the points (up to 16 per read). The
+PM5 fills the 0x6B buffer as the drive goes. A curve is done at the first
+empty read after its drive (stroke state 2 or 3 seen) once the state is
+past it (4, or 0/1 when the piece ends). Points that arrive before a drive
+belong to that drive. Why, from `hid-probe --force-trace` on monitor A
+(Jan 2027, 29 strokes): the last point lands as recovery starts, often
+after a read that said 0 in the dwell (state 3), and in 4 strokes the
+first 1–2 points landed late in recovery, before the state said 2. The
+earlier rule (done at an empty read in state 3, or when the next drive
+started) split those into 1–2 point curves: 39 curves for 29 strokes. The
 `force-curve` event is `{ forceCurve: [lbf…], strokeCount, t }`:
 `strokeCount` comes from 0x6E in the same reply (its drive counter goes up
 as the drive ends; restarts each interval), `t` is ms since connect.
@@ -133,7 +139,7 @@ same reply and against each monitor's Bluetooth dump of the same workout.
 | 0xA0 `GET_WORKTIME` | The time the PM5 shows: **counts down** in a timed interval (21.04 s while standard 0xA0 said 38 s elapsed of 1:00). The 4-byte value holds only whole seconds (×0.01 s, always a multiple of 100); the 5th byte adds the hundredths. |
 | 0xA3 `GET_WORKDISTANCE` | ×0.1 m, matching standard 0xA1. The 4-byte value holds only whole metres; the 5th byte adds the tenths. Resets each interval, like 0xA1. |
 | 0xCF `GET_RESTTIME` | **Whole seconds**, counting down: 60 at the start of each 1:00 rest (read once per rest, 6 rests). |
-| 0x6B `GET_FORCEPLOTDATA` | Returns the force curve on **all three monitors**, firmware 39 included (BLE has it on C only): 43–47 points per stroke, 16-bit, in lbs, peak ~140 like BLE's peak force. Read after each drive until it answers 0 bytes. The transport reads it every stroke-frame poll, during the drive too (see Polling). |
+| 0x6B `GET_FORCEPLOTDATA` | Returns the force curve on **all three monitors**, firmware 39 included (BLE has it on C only): 43–47 points per stroke, 16-bit, in lbs, peak ~140 like BLE's peak force. Read after each drive until it answers 0 bytes. The transport reads it every stroke-frame poll, during the drive too: the points arrive as the drive goes (see Polling). |
 | Every other PM get in the spec, except heart rate | No answer on any route on any monitor (above). |
 
 Heart rate (0xB6, 0xB7, 0xB8, 0xC3, 0x84, 0xEA) wasn't tried: it needs a

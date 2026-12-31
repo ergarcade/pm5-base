@@ -215,6 +215,12 @@ main {
     height: 6rem;
     margin-top: 0.5rem;
 }
+.force-curve path {
+    stroke: currentColor;
+    stroke-opacity: 0.15;
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
 .force-curve polyline {
     fill: none;
     stroke: var(--accent);

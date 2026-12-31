@@ -37,6 +37,9 @@ const INFO_LABELS = {
 
 let monitor = null;
 let deviceInfo = null; // last `connected` data, so the Device card survives a layout toggle
+// Force-curve plot scale: only grows, so strokes compare at a glance. Reset on connect.
+const CURVE_SCALE = { x: 49, y: 150 };
+let curveScale = { ...CURVE_SCALE };
 
 const hasValue = v => v !== undefined && v !== null && v !== '';
 
@@ -69,6 +72,7 @@ const cbConnected = (event) => {
     el('#connect').disabled = false;
     setMonitorInfo(event.data);
     deviceInfo = event.data;
+    curveScale = { ...CURVE_SCALE };
     renderDeviceCard();
 
     // The GATT/HID link is up now, so it's safe to subscribe to this
@@ -137,19 +141,26 @@ const setField = (div, k, v, ergMachineType) => {
     s.textContent = pm5fields[k].printable(v, ergMachineType);
 };
 
-// The latest force curve as a line in its card: x = point, y = lbf.
+// The latest force curve as a line in its card: x = point, y = lbf, on
+// curveScale (the most points and highest peak since connect), with a
+// gridline every 50 lbf.
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const drawForceCurve = (div, values) => {
     let svg = div.querySelector('svg.force-curve');
     if (!svg) {
-        svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg = document.createElementNS(SVG_NS, 'svg');
         svg.classList.add('force-curve');
         svg.setAttribute('preserveAspectRatio', 'none');
-        svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'polyline'));
+        svg.append(document.createElementNS(SVG_NS, 'path'), document.createElementNS(SVG_NS, 'polyline'));
         div.appendChild(svg);
     }
-    const peak = Math.max(1, ...values);
-    svg.setAttribute('viewBox', `0 0 ${Math.max(1, values.length - 1)} ${peak}`);
-    svg.firstChild.setAttribute('points', values.map((v, i) => `${i},${peak - v}`).join(' '));
+    const X = curveScale.x = Math.max(curveScale.x, values.length - 1);
+    const Y = curveScale.y = Math.max(curveScale.y, ...values);
+    svg.setAttribute('viewBox', `0 0 ${X} ${Y}`);
+    let grid = '';
+    for (let g = 50; g < Y; g += 50) grid += `M0,${Y - g}H${X}`;
+    svg.querySelector('path').setAttribute('d', grid);
+    svg.querySelector('polyline').setAttribute('points', values.map((v, i) => `${i},${Y - v}`).join(' '));
 };
 
 // Two card layouts: grouped by the transport's event type (matches how the
