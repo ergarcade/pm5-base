@@ -63,13 +63,18 @@ and `Watts = 2.8 / (raw / 1000)³` matched every sample from 29 to 210 W.
 `ergMachineType` (0xED) is sent in the workout frame, alongside pace, so
 `pm5printables.pace` can show `/1000m` on a BikeErg over HID too.
 
-The workout frame also carries PM 0xA0 and 0xCF through 0x1A, as
-`displayTime` and `restTime`. `displayTime` is the time on the PM5's
-screen, so it counts down in a timed piece; elapsed time is the standard
-`workTime`. PM 0xA3 (`distance`, to 0.1 m) is decoded but not sent: it was
-only checked in a timed piece, and if it follows the screen like 0xA0 it
-would count down in a fixed-distance piece. Apps read `distance` before
-`workDistance`, so it stays out until that's checked (#27).
+The workout frame also carries PM 0xA0, 0xA3 and 0xCF through 0x1A, as
+`displayTime`, `displayDistance` and `restTime`. Both display values are
+what the PM5's screen shows: `displayTime` counts down in a timed piece and
+`displayDistance` in a fixed-distance piece (100 m: 90.8 down to 6.9 while
+0xA1 went 9 to 93, #27). Elapsed time and distance are the standard
+`workTime` and `workDistance`.
+
+Standard 0xA0 (`workTime`) drops to 0 about 2 s after rowing stops in a
+Just Row (strokeState 1), while workoutState stays 1 and the screen still
+shows the time (PM 0xA0 held 37.53; Jan 2027, monitor C). In a timed piece
+it holds instead (47 while the screen counted down to 0). The transport
+keeps the last `workTime` in that case (`hidHeldWorkTime`).
 
 ## Hardware findings (monitor C: HW 613, firmware 8200-000372-169)
 
@@ -142,7 +147,7 @@ same reply and against each monitor's Bluetooth dump of the same workout.
 |---|---|
 | 0x6E `GET_STROKESTATS` | **LSB-first**, though the spec says MSB-first. Distances, times and stroke count match BLE's stroke data (0x0035). Peak and average force are ×0.01 lbf (peak 134 vs BLE 129–147). Impulse is ×0.01 lbf·s: it has no BLE counterpart, but it matches average force × drive time to within ~1 lbf·s (69.3 vs 93.85 × 0.73 = 68.5). Work per stroke is whole joules (~470–510 J; BLE says ~480–520 J in 0.1 J). |
 | 0xA0 `GET_WORKTIME` | The time the PM5 shows: **counts down** in a timed interval (21.04 s while standard 0xA0 said 38 s elapsed of 1:00). The 4-byte value holds only whole seconds (×0.01 s, always a multiple of 100); the 5th byte adds the hundredths. |
-| 0xA3 `GET_WORKDISTANCE` | ×0.1 m, matching standard 0xA1. The 4-byte value holds only whole metres; the 5th byte adds the tenths. Resets each interval, like 0xA1. |
+| 0xA3 `GET_WORKDISTANCE` | The distance the PM5 shows: **counts down** in a fixed-distance piece, and matches standard 0xA1 otherwise (timed piece, Just Row). ×0.1 m: the 4-byte value holds only whole metres; the 5th byte adds the tenths. Resets each interval, like 0xA1. |
 | 0xCF `GET_RESTTIME` | **Whole seconds**, counting down: 60 at the start of each 1:00 rest (read once per rest, 6 rests). |
 | 0x6B `GET_FORCEPLOTDATA` | Returns the force curve on **all three monitors**, firmware 39 included (BLE has it on C only): 43–47 points per stroke, 16-bit, in lbs, peak ~140 like BLE's peak force. Read after each drive until it answers 0 bytes. The transport reads it every stroke-frame poll, during the drive too: the points arrive as the drive goes (see Polling). |
 | Every other PM get in the spec, except heart rate | No answer on any route on any monitor (above). |

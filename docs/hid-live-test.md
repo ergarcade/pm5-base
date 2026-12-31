@@ -39,7 +39,7 @@ The sections below are what the dumps are checked for.
 | Check | Probe | Expect |
 |---|---|---|
 | `GET_WORKTIME` 0xA0 units, and what the 5th byte is | `1a 01 a0` alongside standard `a0` | 4-byte LSB-first ×0.01 s ≈ standard work time. If it reads 100× too big or small, fix the scale. |
-| `GET_WORKDISTANCE` 0xA3 units | `1a 01 a3` alongside standard `a1` | ×0.1 m ≈ standard distance |
+| `GET_WORKDISTANCE` 0xA3 units | `1a 01 a3` alongside standard `a1` | ×0.1 m ≈ standard distance; counts down in a fixed-distance piece |
 | `GET_RESTTIME` 0xCF units | `1a 01 cf` during an interval rest | ×0.01 s ≈ rest timer |
 | `GET_STROKESTATS` 0x6E byte order and units | `1a 03 6e 01 00` | drive length ≈ 1.2–1.6 m, drive time ≈ 0.6–1.0 s, stroke count rising by 1 per stroke. Decoded MSB-first, as both spec tables say. If values look byte-swapped (stroke count 42 shows as 10752), compare `7f 03 6e 01 00`: if that one reads right, route 0x6E via 0x7F; otherwise decode the 0x1A reply with `hidLE`, as 0xC9 needed. |
 | `GET_ERGMACHINETYPE` 0xED on a BikeErg | `7e 01 ed` | 192–194, and pace shows `/1000m` in the example |

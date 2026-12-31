@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 
 const {
     hidPaceSeconds, hidBuildFrame, hidParseFrame, hidParseResponse, hidDecode, hidProblem, hidFirstKey, hidEventType, HID_DECODERS,
-    HID_CONNECT_FRAMES, HID_STROKE_FRAME, HID_WORKOUT_FRAME, hidErgNumberFrame, hidForceCurveStep,
+    HID_CONNECT_FRAMES, HID_STROKE_FRAME, HID_WORKOUT_FRAME, hidErgNumberFrame, hidForceCurveStep, hidHeldWorkTime,
 } = createRequire(import.meta.url)('../lib/pm5-hid.js');
 
 const bytes = hex => hex.trim().split(/\s+/).map(h => parseInt(h, 16));
@@ -99,7 +99,7 @@ test('hidDecode reads the recorded workout reply', () => {
     assert.deepEqual(decode(RECORDED.workout), {
         workTime: 0, workDistance: 0, pace: 0, power: 0, calories: 0, cadence: 0, heartRate: 0,
         dragFactor: 0, workoutType: 1, workoutState: 0, intervalType: 255, intervalCount: 0,
-        displayTime: 0, distance: 0, restTime: 0, ergMachineType: 0,
+        displayTime: 0, displayDistance: 0, restTime: 0, ergMachineType: 0,
     });
 });
 
@@ -107,7 +107,7 @@ test('hidDecode scales and orders multi-byte values (synthetic replies)', () => 
     const d = Object.fromEntries(Object.entries(HID_DECODERS).map(([k, [, decode]]) => [k, decode]));
     assert.deepEqual(d['a0']([1, 2, 3]), { workTime: 3723 });
     assert.ok(Math.abs(d['pm:a0']([0x10, 0x27, 0, 0, 0x05]).displayTime - 100.05) < 1e-9); // (10000 + 5) x 0.01 s
-    assert.ok(Math.abs(d['pm:a3']([0xe8, 0x03, 0, 0, 0x07]).distance - 100.7) < 1e-9);     // (1000 + 7) x 0.1 m
+    assert.ok(Math.abs(d['pm:a3']([0xe8, 0x03, 0, 0, 0x07]).displayDistance - 100.7) < 1e-9);     // (1000 + 7) x 0.1 m
 });
 
 test('hidDecode reads a recorded mid-interval reply: PM time counts down, stroke stats are LSB-first', () => {
@@ -116,7 +116,7 @@ test('hidDecode reads a recorded mid-interval reply: PM time counts down, stroke
     assert.equal(r.workTime, 38);         // standard: elapsed
     assert.equal(r.workDistance, 156);
     const want = {
-        displayTime: 21.04, distance: 156.3,  // PM: time left, metres to 0.1
+        displayTime: 21.04, displayDistance: 156.3,  // PM: time left, metres to 0.1
         strokeDistance: 10.96, driveTime: 0.73, strokeRecoveryTime: 1.81, driveLength: 1.36, strokeCount: 15,
         peakDriveForce: 134.11, impulseDriveForce: 69.34, averageDriveForce: 93.85, workPerStroke: 494,
     };
@@ -334,4 +334,20 @@ test('hidForceCurveStep keeps points that land before strokeState says 2 (traced
 
 test('hidForceCurveStep finishes the last stroke when the piece ends (state back to 1)', () => {
     assert.deepEqual(runCurve([[2, pts(13)], [3, pts(5)], [1, pts(0)]]).map(c => c.length), [18]);
+});
+
+test('the workout frame asks for the distance shown (PM 0xA3)', () => {
+    assert.ok(HID_WORKOUT_FRAME.some(c => c[0] === 0x1a && c.slice(2).includes(0xa3)));
+});
+
+test('hidHeldWorkTime keeps the time when a Just Row stops, not across workouts', () => {
+    // Monitor C, Jan 2027: standard 0xA0 went 35, 37, then 0 while workoutState stayed 1.
+    let last = 0;
+    const seen = [[35, 1], [37, 1], [0, 1], [0, 1]].map(([t, s]) => (last = hidHeldWorkTime(last, t, s)));
+    assert.deepEqual(seen, [35, 37, 37, 37]);
+    assert.equal(hidHeldWorkTime(37, 0, 0), 0);   // waiting to begin: a new workout
+    assert.equal(hidHeldWorkTime(37, 0, 10), 0);  // workout ended
+    assert.equal(hidHeldWorkTime(0, 0, 1), 0);    // nothing to hold yet
+    assert.equal(hidHeldWorkTime(37, 2, 1), 2);   // non-zero passes through
+    assert.equal(hidHeldWorkTime(37, 0, undefined), 37); // reply cut short before the state: keep it
 });
