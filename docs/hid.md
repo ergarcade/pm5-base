@@ -55,6 +55,11 @@ started) split those into 1–2 point curves: 39 curves for 29 strokes. The
 as the drive ends; restarts each interval), `t` is ms since connect.
 Bluetooth sends the same event (`docs/ble.md`).
 
+**Pace:** standard 0xA6 is whole seconds per km, not per 500 m. On a
+rower (Jan 2027) raw 247 sat next to 185 W with the PM5 showing 2:03/500m,
+and `Watts = 2.8 / (raw / 1000)³` matched every sample from 29 to 210 W.
+`hidPaceSeconds` halves it, so `pace` is sec/500m like BLE's.
+
 `ergMachineType` (0xED) is sent in the workout frame, alongside pace, so
 `pm5printables.pace` can show `/1000m` on a BikeErg over HID too.
 

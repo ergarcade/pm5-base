@@ -112,3 +112,8 @@ test('no key is defined twice in pm5printables or pm5fields (the later copy woul
         assert.deepEqual(dupes, [], `${name} defines ${dupes.join(', ')} twice`);
     }
 });
+
+test('drive forces are in lbf on both transports', () => {
+    assert.equal(pm5fields.peakDriveForce.printable(132.89), '133 lbf');
+    assert.equal(pm5fields.averageDriveForce.printable(92.88), '93 lbf');
+});
