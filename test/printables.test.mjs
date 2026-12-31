@@ -117,3 +117,7 @@ test('drive forces are in lbf on both transports', () => {
     assert.equal(pm5fields.peakDriveForce.printable(132.89), '133 lbf');
     assert.equal(pm5fields.averageDriveForce.printable(92.88), '93 lbf');
 });
+
+test('t (force-curve time since connect, ms) shows as a time', () => {
+    assert.equal(pm5fields.t.printable(37014), '00:00:37.0');
+});
