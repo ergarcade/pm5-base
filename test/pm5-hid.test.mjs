@@ -28,10 +28,13 @@ const RECORDED = {
     workout:  '81 a0 03 00 00 00 a1 03 00 00 24 a6 03 00 00 39 b4 03 00 00 58 a3 02 00 00 a7 03 00 00 54 b0 01 00 1a 21 c1 01 00 89 01 01 8d 01 00 8e 01 ff 9f 01 00 a0 05 00 00 00 00 00 a3 05 00 00 00 00 00 cf 02 00 00 7e 46 ed 01 00',
 };
 
-test('hidPaceSeconds passes the raw CSAFE_GETPACE_CMD value through unscaled (1 sec/500m lsb)', () => {
+test('hidPaceSeconds halves CSAFE_GETPACE_CMD\'s sec/km into sec/500m (recorded)', () => {
+    // Rower over USB, Jan 2027: raw pace next to the PM5's watts.
+    for (const [raw, watts] of [[459, 29], [300, 104], [247, 185], [237, 210]]) {
+        assert.ok(Math.abs(2.8 / (raw / 1000) ** 3 - watts) < 2, `raw ${raw} is sec/km at ${watts} W`);
+    }
+    assert.equal(hidPaceSeconds(247), 123.5);   // PM5 showed 2:03/500m
     assert.equal(hidPaceSeconds(0), 0);
-    assert.equal(hidPaceSeconds(237), 237); // ~3:57/500m, seen in a real recording
-    assert.equal(hidPaceSeconds(90), 90);   // world-record-ish pace, plausible whole-second value
 });
 
 test('hidBuildFrame adds start/stop flags and checksum, and byte-stuffs 0xf0-0xf3', () => {
