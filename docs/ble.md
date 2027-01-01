@@ -46,7 +46,7 @@ interface, so call them as `monitor.setStatusRate?.(3)`.
 - **0x3F:** the 8-byte workout hash comes out as a 16-character hex string
   (most significant byte first), plus log address, log size and
   `ergMachineType`. It's sent after a workout is logged.
-- **0x42:** split watt-minutes, sent at a split.
+- **0x42:** split watt-minutes, sent at a split, plus the interval number.
 
 ## Hardware findings across monitors (idle, no erg)
 
@@ -88,15 +88,33 @@ From `tools/ble-dump` on all three monitors (`docs/monitors.md`, #26):
 - `setStatusRate(3)` takes effect at once (status messages went from about
   10 to 44 in 3 s) and reads back as 3. The rate starts at 1.
 - The rowing service lists 0x003E, 0x003F and 0x0042, and also **0x0043**,
-  which the spec doesn't define. It's notify-only and silent while idle.
-- 0x3E arrives multiplexed about every 500 ms while idle. Recorded payload
-  (fixture in `test/pm5-ble.test.mjs`): operational state 1 (Ready),
-  verification 1, screen number 301, everything else 0. The field positions
-  after the screen number are unverified until a workout gives non-zero
-  values.
-- 0x3F and 0x42 need a logged workout and a split, so they're unverified.
+  which the spec doesn't define (see below).
+- 0x3E arrives multiplexed about every 500 ms while idle: operational state
+  1 (Ready), verification 1, screen number 301, everything else 0 (fixture
+  in `test/pm5-ble.test.mjs`).
+
+## Checked on a working erg (monitor C, Dec 2026)
+
+From the `tools/ble-dump` recording of 2 × 1:00 work / 1:00 rest. The
+messages quoted are fixtures in `test/pm5-ble.test.mjs`.
+
+- **0x003E (its own characteristic):** total and split watt-minutes are right
+  (189 and 194 for the two intervals, matching 0x42). Total restarts at each
+  interval; split holds the last interval's value for a moment after that.
+  Last error read 128 once, the PM5's "Code 128".
+- **0x42** arrived only multiplexed, at the end of each interval's rest, never
+  on `0x0042` itself. It has a fourth byte the spec doesn't list, which
+  matched the interval number both times: `splitIntervalNumber`. Splits in a
+  non-interval workout are untested.
+- **0x003F** arrived once, after the workout, on its own characteristic. It's
+  19 bytes, not the spec's 15; the last four were 0.
+- **0x0043** is silent while idle and carries the force curve while rowing, in
+  `0x003D`'s format. Not used.
 
 ## Still unverified
 
-During a workout on an erg: 0x3E's last error, game, battery and
-watt-minute positions; 0x3F after a workout is logged; 0x42 at a split.
+- **Multiplexed 0x3E watt-minutes and 0x3F**, the forms `PM5` listens to by
+  default. All three multiplexed 0x3E messages recorded after the workout
+  read a total of 4096 and a split of 0, where 194 was expected. The cause
+  isn't known, so nothing is filtered. No multiplexed 0x3F was recorded.
+- **0x3E's game, battery and BikeErg calibration** have only ever read 0.

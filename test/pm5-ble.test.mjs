@@ -111,6 +111,27 @@ test('additional status 3 recorded from a PM5 (firmware 178.069, idle): both for
     assert.deepEqual(pm5._extractAdditionalStatus3(ev([0x3e, ...body]), true), want);
 });
 
+// Recorded from monitor C (firmware 178.069) during 2 x 1:00/1:00, Dec 2026.
+const hexEv = s => ev(s.split(' ').map(b => parseInt(b, 16)));
+
+test('recorded: additional status 3 as interval 2 starts has total restarted, split still the last one', () => {
+    const d = pm5._extractAdditionalStatus3(hexEv('02 01 f3 03 00 00 00 00 00 00 00 00 00 00 00 00 bd 00 00'));
+    assert.equal(d.operationalState, 2);
+    assert.equal(d.screenNumber, 1011);
+    assert.equal(d.totalWattMinutes, 0);
+    assert.equal(d.splitWattMinutes, 189);
+});
+
+test('recorded: additional split/interval data 2 carries the interval number', () => {
+    assert.deepEqual(pm5._extractAdditionalSplitIntervalData2(hexEv('42 bd 00 00 01'), true), { splitWattMinutes: 189, splitIntervalNumber: 1 });
+    assert.deepEqual(pm5._extractAdditionalSplitIntervalData2(hexEv('42 c2 00 00 02'), true), { splitWattMinutes: 194, splitIntervalNumber: 2 });
+});
+
+test('recorded: logged workout is 19 bytes, the last four ignored', () => {
+    assert.deepEqual(pm5._extractLoggedWorkout(hexEv('12 ca 6d 39 b3 c1 40 d7 94 e0 00 00 94 00 00 00 00 00 00')),
+        { workoutHash: 'd740c1b3396dca12', internalLogAddress: 57492, workoutSize: 148, ergMachineType: 0 });
+});
+
 // Counts notification setup/teardown per characteristic, with the GATT link stubbed up.
 function counted() {
     const m = new PM5();

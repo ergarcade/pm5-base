@@ -4,11 +4,7 @@
 in `docs/hid.md` ("Checked on a working erg"). Kept for re-running on a
 new firmware or with a heart-rate belt.
 
-Do this before merging the issue #19 PR. Everything below is implemented
-from the spec, but the PM5 used so far wasn't attached to an erg, so it
-rejected these commands or answered with zeros. In the code, each item is a
-`TODO(live)` or an "unverified" section in `lib/pm5-hid.js`. Unverified
-commands aren't sent by the transport yet.
+The transport sends only commands confirmed this way.
 
 **Every rejected command shows "Code 128-37" on the PM5**, which pauses the
 workout until you press Continue. The dump and `--verify` turn that screen
@@ -84,11 +80,10 @@ value looks right (hints below).
 
 ## Afterwards
 
-- Move each verified decoder from "unverified" to "route confirmed" in
-  `lib/pm5-hid.js`, add it to the frame `docs/hid.md` names, and add its key
-  to `CONFIRMED` in `test/pm5-hid.test.mjs`.
+- Add a decoder for each newly answering command to `lib/pm5-hid.js`,
+  add it to the frame `docs/hid.md` names, and add its key to `CONFIRMED`
+  in `test/pm5-hid.test.mjs`.
 - Connect in the example over USB and check the PM5 shows no error.
 - Save a non-zero reply for each group as a recorded fixture in the test.
 - Note each monitor's hardware revision and firmware next to its findings
   in `docs/hid.md` and `docs/ble.md` (#26).
-- Untick "(values unverified)" on issue #19.

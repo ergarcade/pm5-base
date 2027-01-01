@@ -128,14 +128,15 @@ rejection and error value 0.
   showed the same 60 commands rejected while idle.
 - **Most PM gets don't exist on these firmwares.** About 50 PM gets from the
   spec were rejected through 0x7E and 0x7F and answered empty through 0x1A,
-  on all three monitors (firmware 39 and 178), idle, rowing and resting
-  (Dec 2026 dumps, see below). Their decoders were removed. The list stays in
-  hid-probe's `verify.mjs`, to re-check a new firmware.
+  on all three monitors (firmware 39 and 178; Dec 2026 dumps, see below).
+  Each was tried in one phase, whichever suits it: idle, rowing or resting.
+  Their decoders were removed. The list stays in hid-probe's
+  `verify.mjs`, to re-check a new firmware.
 - **Left out:**
   - `GET_CURRENT_WORKOUT_HASH` (0x72): the PM5 drops the whole frame and
     never replies.
   - `GET_HEARTBEATDATA` (0x6C): it drains a buffer the way the force plot
-    does, so it's tracked with that in #23.
+    does, so it's tracked with the heart-rate gets in #29.
 
 ## Checked on a working erg (Dec 2026)
 
