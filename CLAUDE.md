@@ -66,6 +66,9 @@ node with no browser or hardware:
 node --test
 ```
 
+CI runs them on every pull request (`.github/workflows/test.yml`) and again
+before each deploy (`deploy-pages.yml`).
+
 There is no linter or type checker configured. The BLE/HID transport code
 (connect paths, live data) can only be verified by loading the example in a
 browser against real hardware — pick a transport, Connect, and watch the cards
