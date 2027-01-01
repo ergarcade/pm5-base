@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { getEventListeners } from 'node:events';
 
 const { initWakeLock, createWakeLockIndicator } = createRequire(import.meta.url)('../ui/wake-lock.js');
 
@@ -31,6 +32,8 @@ function fakeDoc() {
     return {
         visibilityState: 'visible',
         addEventListener: target.addEventListener.bind(target),
+        removeEventListener: target.removeEventListener.bind(target),
+        listenerCount: () => getEventListeners(target, 'visibilitychange').length,
         dispatchEvent: target.dispatchEvent.bind(target),
         setVisibility(v) { this.visibilityState = v; this.dispatchEvent(new Event('visibilitychange')); },
     };
@@ -171,4 +174,76 @@ test('createWakeLockIndicator defaults to the inactive icon immediately', () => 
     const doc = fakeDomWithInfoToggle();
     createWakeLockIndicator({ doc });
     assert.equal(doc.querySelector('.wake-lock-indicator').textContent, '\u{1F513}');
+});
+
+test('disconnect removes the old monitor listener even if its device reconnects', async () => {
+    const doc = fakeDoc();
+    const locks = [];
+    const nav = { wakeLock: { request() {
+        const lock = { released: false, release() { this.released = true; } };
+        locks.push(lock);
+        return Promise.resolve(lock);
+    } } };
+    const first = new FakeMonitor();
+    initWakeLock(first, { nav, doc });
+    first.setConnected(true);
+    first.dispatchEvent(new Event('connected'));
+    await Promise.resolve();
+    assert.equal(doc.listenerCount(), 1);
+    first.setConnected(false);
+    first.dispatchEvent(new Event('disconnected'));
+    assert.equal(doc.listenerCount(), 0);
+
+    const second = new FakeMonitor();
+    initWakeLock(second, { nav, doc });
+    first.setConnected(true);
+    second.setConnected(true);
+    second.dispatchEvent(new Event('connected'));
+    await Promise.resolve();
+    assert.equal(doc.listenerCount(), 1);
+
+    doc.setVisibility('hidden');
+    locks.at(-1).release();
+    doc.setVisibility('visible');
+    await Promise.resolve();
+    assert.equal(locks.length, 3);
+
+    second.setConnected(false);
+    second.dispatchEvent(new Event('disconnected'));
+    assert.equal(doc.listenerCount(), 0);
+    assert.ok(locks.every(lock => lock.released));
+});
+
+test('a late wake lock cannot survive disconnect or change its indicator', async () => {
+    const monitor = new FakeMonitor();
+    const changes = [];
+    const requests = [];
+    const nav = { wakeLock: { request() {
+        return new Promise(resolve => requests.push(resolve));
+    } } };
+    const old = { released: false, release() { this.released = true; } };
+    const current = { released: false, release() { this.released = true; } };
+    const doc = fakeDoc();
+    initWakeLock(monitor, { nav, doc, onChange: active => changes.push(active) });
+
+    monitor.setConnected(true);
+    monitor.dispatchEvent(new Event('connected'));
+    monitor.setConnected(false);
+    monitor.dispatchEvent(new Event('disconnected'));
+    monitor.setConnected(true);
+    monitor.dispatchEvent(new Event('connected'));
+    requests[1](current);
+    await Promise.resolve();
+    requests[0](old);
+    await Promise.resolve();
+
+    assert.equal(old.released, true);
+    assert.equal(current.released, false);
+    assert.equal(doc.listenerCount(), 1);
+    assert.deepEqual(changes, [false, true]);
+
+    monitor.setConnected(false);
+    monitor.dispatchEvent(new Event('disconnected'));
+    assert.equal(current.released, true);
+    assert.equal(doc.listenerCount(), 0);
 });

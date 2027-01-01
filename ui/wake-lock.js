@@ -9,31 +9,47 @@
 // like info-modal.js.
 function initWakeLock(monitor, { nav = navigator, doc = document, onChange } = {}) {
     let wakeLock = null;
+    let requestId = 0;
 
     const acquire = async () => {
+        const id = ++requestId;
         if (!nav.wakeLock) { onChange?.(false); return; } // unsupported (e.g. Firefox) -- no-op
         try {
-            wakeLock = await nav.wakeLock.request('screen');
+            const lock = await nav.wakeLock.request('screen');
+            if (id !== requestId) {
+                lock.release();
+                return;
+            }
+            if (wakeLock !== lock) wakeLock?.release();
+            wakeLock = lock;
             onChange?.(true);
         } catch (err) {
+            if (id !== requestId) return;
             console.log(err); // e.g. tab hidden at request time
             onChange?.(false);
         }
     };
 
     const release = () => {
+        ++requestId;
         wakeLock?.release();
         wakeLock = null;
         onChange?.(false);
     };
 
-    monitor.addEventListener('connected', acquire);
-    monitor.addEventListener('disconnected', release);
-
     // The browser force-releases the lock whenever the tab is hidden; if
     // we're still connected when it becomes visible again, reacquire it.
-    doc.addEventListener('visibilitychange', () => {
+    const visibilityChanged = () => {
         if (doc.visibilityState === 'visible' && monitor.connected()) acquire();
+    };
+
+    monitor.addEventListener('connected', () => {
+        doc.addEventListener('visibilitychange', visibilityChanged);
+        acquire();
+    });
+    monitor.addEventListener('disconnected', () => {
+        doc.removeEventListener('visibilitychange', visibilityChanged);
+        release();
     });
 }
 
