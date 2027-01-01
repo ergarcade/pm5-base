@@ -16,12 +16,17 @@ class FakeMonitor extends EventTarget {
 
 function fakeNav(supported = true) {
     if (!supported) return {};
-    const lock = { released: false, release() { this.released = true; } };
     return {
         wakeLock: {
             requests: 0,
-            lock,
-            request() { this.requests++; return Promise.resolve(this.lock); },
+            locks: [],
+            request() {
+                this.requests++;
+                const lock = { released: false, release() { this.released = true; } };
+                this.locks.push(lock);
+                return Promise.resolve(lock);
+            },
+            held() { return this.locks.filter(l => !l.released).length; },
         },
     };
 }
@@ -30,7 +35,9 @@ function fakeDoc() {
     const target = new EventTarget();
     return {
         visibilityState: 'visible',
-        addEventListener: target.addEventListener.bind(target),
+        listeners: 0,
+        addEventListener(...args) { this.listeners++; target.addEventListener(...args); },
+        removeEventListener(...args) { this.listeners--; target.removeEventListener(...args); },
         dispatchEvent: target.dispatchEvent.bind(target),
         setVisibility(v) { this.visibilityState = v; this.dispatchEvent(new Event('visibilitychange')); },
     };
@@ -81,7 +88,7 @@ test('releases the lock on disconnected', async () => {
     monitor.setConnected(false);
     monitor.dispatchEvent(new Event('disconnected'));
 
-    assert.equal(nav.wakeLock.lock.released, true);
+    assert.equal(nav.wakeLock.held(), 0);
 });
 
 test('reacquires on visibilitychange if still connected', async () => {
@@ -147,6 +154,104 @@ test('onChange reports false when wakeLock is unsupported', async () => {
     monitor.dispatchEvent(new Event('connected'));
     await Promise.resolve();
 
+    assert.deepEqual(changes, [false]);
+});
+
+const settle = () => new Promise(setImmediate);
+
+// Over Bluetooth every PM5 for one erg shares a device, so an old monitor's
+// connected() is true again once a new one connects.
+test('reconnecting with a new monitor leaves no listener or lock behind', async () => {
+    const nav = fakeNav();
+    const doc = fakeDoc();
+    let deviceConnected = false;
+    for (let i = 0; i < 3; i++) {
+        const monitor = new EventTarget();
+        monitor.connected = () => deviceConnected;
+        initWakeLock(monitor, { nav, doc });
+        assert.equal(doc.listeners, 0, 'none before connecting');
+
+        deviceConnected = true;
+        monitor.dispatchEvent(new Event('connected'));
+        await settle();
+        assert.equal(doc.listeners, 1);
+
+        for (const lock of nav.wakeLock.locks) lock.release(); // as the browser does on hide
+        doc.setVisibility('hidden');
+        doc.setVisibility('visible');
+        await settle();
+        assert.equal(nav.wakeLock.held(), 1);
+
+        deviceConnected = false;
+        monitor.dispatchEvent(new Event('disconnected'));
+        assert.equal(doc.listeners, 0);
+        assert.equal(nav.wakeLock.held(), 0);
+    }
+});
+
+test('releases a lock that only arrives after disconnected', async () => {
+    const monitor = new FakeMonitor();
+    const nav = fakeNav();
+    const changes = [];
+    initWakeLock(monitor, { nav, doc: fakeDoc(), onChange: (active) => changes.push(active) });
+
+    monitor.setConnected(true);
+    monitor.dispatchEvent(new Event('connected'));
+    monitor.dispatchEvent(new Event('disconnected')); // request still pending
+    await settle();
+
+    assert.equal(nav.wakeLock.requests, 1);
+    assert.equal(nav.wakeLock.held(), 0);
+    assert.deepEqual(changes, [false]);
+});
+
+test('ignores a connected event for a link that has already dropped', async () => {
+    const monitor = new FakeMonitor(); // connected() stays false
+    const nav = fakeNav();
+    const doc = fakeDoc();
+    initWakeLock(monitor, { nav, doc });
+
+    monitor.dispatchEvent(new Event('disconnected'));
+    monitor.dispatchEvent(new Event('connected'));
+    await settle();
+
+    assert.equal(nav.wakeLock.requests, 0);
+    assert.equal(doc.listeners, 0);
+});
+
+test('overlapping requests keep one lock, and none after disconnected', async () => {
+    const monitor = new FakeMonitor();
+    const nav = fakeNav();
+    const doc = fakeDoc();
+    initWakeLock(monitor, { nav, doc });
+
+    monitor.setConnected(true);
+    monitor.dispatchEvent(new Event('connected'));
+    doc.setVisibility('hidden');
+    doc.setVisibility('visible'); // first request still pending
+    await settle();
+    assert.equal(nav.wakeLock.requests, 2);
+    assert.equal(nav.wakeLock.held(), 1);
+
+    monitor.dispatchEvent(new Event('disconnected'));
+    assert.equal(nav.wakeLock.held(), 0);
+});
+
+test('an old monitor does not change the icon', async () => {
+    const monitor = new FakeMonitor();
+    const changes = [];
+    let fail;
+    const nav = { wakeLock: { request: () => new Promise((_, reject) => { fail = reject; }) } };
+    initWakeLock(monitor, { nav, doc: fakeDoc(), onChange: (active) => changes.push(active) });
+
+    monitor.setConnected(true);
+    monitor.dispatchEvent(new Event('connected'));
+    monitor.dispatchEvent(new Event('disconnected'));
+    assert.deepEqual(changes, [false]);
+
+    fail(new Error('late failure'));
+    await settle();
+    monitor.dispatchEvent(new Event('disconnected'));
     assert.deepEqual(changes, [false]);
 });
 

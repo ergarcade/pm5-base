@@ -9,31 +9,44 @@
 // like info-modal.js.
 function initWakeLock(monitor, { nav = navigator, doc = document, onChange } = {}) {
     let wakeLock = null;
+    // Our own flag, not monitor.connected(): over Bluetooth an old monitor
+    // shares its device with the new one, so it would read as connected again.
+    let active = false;
 
     const acquire = async () => {
         if (!nav.wakeLock) { onChange?.(false); return; } // unsupported (e.g. Firefox) -- no-op
         try {
-            wakeLock = await nav.wakeLock.request('screen');
+            const lock = await nav.wakeLock.request('screen');
+            if (!active) { lock.release(); return; } // disconnected while waiting
+            wakeLock?.release(); // requests can overlap; keep only the latest
+            wakeLock = lock;
             onChange?.(true);
         } catch (err) {
             console.log(err); // e.g. tab hidden at request time
-            onChange?.(false);
+            if (active) onChange?.(!!wakeLock && !wakeLock.released);
         }
     };
 
-    const release = () => {
+    // The browser force-releases the lock whenever the tab is hidden; if
+    // we're still connected when it becomes visible again, reacquire it.
+    const onVisibility = () => {
+        if (doc.visibilityState === 'visible') acquire();
+    };
+
+    monitor.addEventListener('connected', () => {
+        // A PM5 whose link drops while connecting sends 'disconnected' first.
+        if (!monitor.connected()) return;
+        active = true;
+        doc.addEventListener('visibilitychange', onVisibility);
+        acquire();
+    });
+    monitor.addEventListener('disconnected', () => {
+        if (!active) return; // an old monitor must not touch the new one's icon
+        active = false;
+        doc.removeEventListener('visibilitychange', onVisibility);
         wakeLock?.release();
         wakeLock = null;
         onChange?.(false);
-    };
-
-    monitor.addEventListener('connected', acquire);
-    monitor.addEventListener('disconnected', release);
-
-    // The browser force-releases the lock whenever the tab is hidden; if
-    // we're still connected when it becomes visible again, reacquire it.
-    doc.addEventListener('visibilitychange', () => {
-        if (doc.visibilityState === 'visible' && monitor.connected()) acquire();
     });
 }
 
