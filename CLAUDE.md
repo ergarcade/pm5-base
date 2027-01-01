@@ -225,9 +225,12 @@ matters — no module system):
 6. **`ui/wake-lock.js`** — the other shared `ui/` piece, split into two
    layers. `initWakeLock(monitor, { nav, doc, onChange })` is the pure wiring:
    requests a Screen Wake Lock on `monitor`'s `connected` event, releases it
-   on `disconnected`, and also listens for `visibilitychange` to reacquire if
-   still connected when the tab becomes visible again (the browser
-   force-releases the lock whenever the tab is hidden). No-ops (doesn't
+   on `disconnected`, and between the two listens for `visibilitychange` to
+   reacquire when the tab becomes visible again (the browser
+   force-releases the lock whenever the tab is hidden). It tracks that with its
+   own flag, not `monitor.connected()`: every `PM5` for one erg shares a
+   `BluetoothDevice`, so an old monitor reads as connected again once a new
+   one connects. No-ops (doesn't
    throw) in browsers without `navigator.wakeLock` (e.g. Firefox, which keeps
    it behind a flag; Safari has supported it since 16.4) — `onChange`
    (if given) still fires with `false` so a caller can reflect that state.
