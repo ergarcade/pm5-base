@@ -24,7 +24,7 @@ then visit `http://localhost:8000/example/`.
 
 ## Usage
 
-* Pick **Bluetooth**, **USB**, or **Mock** from the dropdown.
+* Choose **Bluetooth**, **USB**, or **Mock** under **Source**.
 * **Bluetooth:** on the PM5, **More Options** → **Turn Wireless ON**.
   **USB:** connect the PM5 to your computer.
   **Mock:** nothing to set up — it replays a recorded workout on its own.
@@ -34,17 +34,17 @@ then visit `http://localhost:8000/example/`.
 * Click any field to highlight it.
 * For Bluetooth/USB: set up a workout on the PM5, start rowing / skiing /
   biking, and watch the numbers change. For Mock, the numbers start climbing
-  immediately (real-time by default, looping) — a speed dropdown (1x–16x)
-  appears next to Connect and can be changed live while replaying. A file
-  picker appears alongside it: choose a `.csv` (Concept2 Logbook export) or
+  immediately (real-time by default, looping). Under **Source**, the replay
+  speed (1x–16x) can be changed live, and **Workout** takes a `.csv` (Concept2 Logbook export) or
   `.json` (e.g. from `ergarcade/recorder`'s full-fidelity export) to replay
   that instead of the shipped demo workout.
-* **Split metrics into cards** (checkbox next to Connect): by default, fields
+* **Split metrics into cards** (under **Settings**): by default, fields
   are grouped into one card per event type, matching how the data actually
   arrives on the wire (e.g. everything BLE reports lands under one
   "Multiplexed Information" card, same as on real hardware). Check the box to
   instead give every individual metric its own card — a display-only
   regrouping for browsing the data, not a protocol distinction.
+* **Theme** (under **Settings**): light, dark, or follow the system.
 
 Tested on Chrome on macOS. [Source on GitHub].
 

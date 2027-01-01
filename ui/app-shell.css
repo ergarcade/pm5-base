@@ -1,0 +1,148 @@
+/* The look of everything ui/app-shell.js adds: dark glass, whatever the page's
+   own theme. Load after info-modal.css and wake-lock.css, before the
+   product's own stylesheet. */
+:root {
+    --shell-solid: #111521;
+    --shell-glass: rgb(17 21 33 / 0.86);
+    --shell-hover: rgb(38 46 68 / 0.92);
+    --shell-edge: rgb(255 255 255 / 0.16);
+    --shell-text: #eef1f7;
+    --shell-muted: #a3abbd;
+    --shell-accent: #9cc8ff;
+
+    --pm5-ui-surface: var(--shell-solid);
+    --pm5-ui-border: var(--shell-edge);
+    --pm5-ui-text: var(--shell-text);
+    --pm5-ui-muted: var(--shell-muted);
+}
+
+@media (prefers-color-scheme: dark) {
+    /* Repeated because info-modal.css sets these here too. */
+    :root {
+        --pm5-ui-surface: var(--shell-solid);
+        --pm5-ui-border: var(--shell-edge);
+        --pm5-ui-text: var(--shell-text);
+        --pm5-ui-muted: var(--shell-muted);
+    }
+}
+
+body > header, .panel, #info-modal { color-scheme: dark; }
+body > header, .panel, #readout, #credit, #info-modal { box-sizing: border-box; font-family: system-ui, sans-serif; }
+:is(body > header, .panel, #readout) *, .panel [hidden] { box-sizing: border-box; }
+.panel [hidden] { display: none; }
+#info-modal a { color: var(--shell-accent); }
+
+/* ── Header ────────────────────────────────────────────────────────────── */
+body > header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin: 0;
+    padding: 0.75rem 1.25rem;
+    background: var(--shell-solid);
+    color: var(--shell-text);
+}
+body > header h1 { margin: 0; font-size: 1.1rem; font-weight: 700; }
+
+/* Over a full-window scene it floats, and gets out of the way while rowing;
+   back on hover, keyboard focus or an open panel. */
+.overlay > header { background: linear-gradient(rgb(0 0 0 / 0.65), transparent); transition: opacity 0.6s; }
+.overlay.live:not(:has(:popover-open)) > header:not(:hover, :focus-within) { opacity: 0.25; }
+
+/* Fixed widths, so nothing moves when a label changes. */
+#controls { display: flex; gap: 0.5rem; }
+#settings-button { width: 5.5rem; }
+#source-button { width: 10rem; }
+#connect { width: 6.5rem; }
+
+#message { position: absolute; top: 100%; right: 1.25rem; max-width: calc(100% - 2.5rem); margin: 0.25rem 0 0; padding: 0.35rem 0.75rem; border-radius: 0.5rem; background: var(--shell-glass); font-size: 0.85rem; color: #ffb4a8; }
+#message:empty { display: none; }
+
+/* ── Controls: one look for all of them ────────────────────────────────── */
+#controls button, .panel select, .file-pick {
+    height: 2rem;
+    margin: 0;
+    padding: 0 0.75rem;
+    border: 1px solid var(--shell-edge);
+    border-radius: 0.5rem;
+    background-color: var(--shell-glass);
+    color: var(--shell-text);
+    font: inherit;
+    font-size: 0.85rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+#controls button:hover, .panel select:hover, .file-pick:hover { background-color: var(--shell-hover); }
+#controls button:disabled, .panel select:disabled, .file-pick:has(:disabled) { opacity: 0.45; cursor: default; }
+:is(#controls button, .panel select, .panel input):focus-visible, .file-pick:focus-within { outline: 2px solid var(--shell-accent); outline-offset: 2px; }
+
+.panel {
+    position: fixed;
+    inset: 3.4rem 1.25rem auto auto;
+    width: 21rem;
+    max-width: calc(100vw - 2.5rem);
+    margin: 0;
+    padding: 0.6rem 1rem;
+    border: 1px solid var(--shell-edge);
+    border-radius: 0.75rem;
+    background: var(--shell-solid);      /* not glass: page text behind would show through */
+    color: var(--shell-text);
+    font-size: 0.85rem;
+}
+.panel label { display: grid; grid-template-columns: 7rem 1fr; align-items: center; height: 2.6rem; }
+.panel label:has(output) { grid-template-columns: 7rem 1fr 4.5rem; gap: 0.5rem; }
+.panel label:has([type="checkbox"]) { grid-template-columns: 1fr auto; }
+.panel output { color: var(--shell-muted); text-align: right; }
+.panel p { margin: 0 0 0.5rem 7rem; color: var(--shell-muted); font-size: 0.75rem; }
+.panel input[type="checkbox"] { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--shell-accent); cursor: pointer; }
+
+.panel select {
+    appearance: none;
+    background: var(--shell-glass) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a3abbd' stroke-width='1.5'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 0.75rem center;
+}
+.file-pick { position: relative; display: block; min-width: 0; line-height: calc(2rem - 2px); overflow: hidden; text-overflow: ellipsis; }
+.file-pick input { position: absolute; inset: 0; opacity: 0; cursor: inherit; }
+
+.panel input[type="range"] {
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    margin: 0;
+    border-radius: 2px;
+    background: linear-gradient(var(--shell-accent), var(--shell-accent)) no-repeat 0 / var(--fill, 0%) 100%, rgb(255 255 255 / 0.2);
+    cursor: pointer;
+}
+.panel input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--shell-text); }
+.panel input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--shell-text); }
+
+/* ── Readout, frame rate and credits ───────────────────────────────────── */
+#readout { position: fixed; left: 1.25rem; bottom: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin: 0; opacity: 0.4; transition: opacity 0.6s; pointer-events: none; }
+.live #readout { opacity: 0.9; }
+.overlay > #readout { color: var(--shell-text); text-shadow: 0 1px 6px #000; }
+#readout div { width: 3.9rem; }
+#readout .wide { width: 6.9rem; }
+#readout dd { margin: 0; font-size: 2rem; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.1; }
+#readout dt { font-size: 0.75rem; opacity: 0.7; }
+
+#credit { position: fixed; right: 0.75rem; bottom: 0.5rem; margin: 0; font-size: 0.7rem; opacity: 0.6; }
+.overlay > #credit { color: var(--shell-text); text-shadow: 0 1px 4px #000; }
+#credit a { color: inherit; }
+#fps { margin-right: 0.75rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 52rem) {
+    #readout { bottom: 2rem; right: 1.25rem; }
+}
+@media (max-width: 40rem) {
+    .panel { top: 5.6rem; }
+    #controls { width: 100%; }
+    #controls button { padding: 0; }
+    #source-button { flex: 1; }
+    #readout { gap: 0.5rem; }
+    #readout dd { font-size: 1.25rem; }
+    #readout div { width: 2.6rem; }
+    #readout .wide { width: 4.2rem; }
+}

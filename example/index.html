@@ -20,41 +20,27 @@
         <script src="../lib/mock-data/csv-source.js"></script>
         <script src="../lib/mock-data/events-source.js"></script>
         <script src="../lib/pm5-fields.js"></script>
+        <script src="../lib/pm5-connection.js"></script>
+        <script src="../lib/pm5-signal.js"></script>
         <script src="../ui/info-modal.js"></script>
         <script src="../ui/wake-lock.js"></script>
+        <script src="../ui/app-shell.js"></script>
         <script src="app.js"></script>
 
         <link rel="stylesheet" href="../ui/info-modal.css">
         <link rel="stylesheet" href="../ui/wake-lock.css">
+        <link rel="stylesheet" href="../ui/app-shell.css">
         <link rel="stylesheet" href="style.css">
     </head>
 
     <body>
         <header>
             <h1>PM5 Monitor</h1>
-            <div id="controls">
-                <select id="transport" aria-label="Transport">
-                    <option value="bluetooth">Bluetooth</option>
-                    <option value="usb">USB</option>
-                    <option value="mock">Mock (Bluetooth)</option>
-                    <option value="mockUsb">Mock (USB)</option>
-                </select>
-                <select id="mock-speed" aria-label="Mock replay speed" hidden>
-                    <option value="1" selected>1x</option>
-                    <option value="2">2x</option>
-                    <option value="4">4x</option>
-                    <option value="8">8x</option>
-                    <option value="16">16x</option>
-                </select>
-                <input type="file" id="mock-file" aria-label="Workout file to replay (Concept2 Logbook CSV or our own JSON export)" accept=".csv,.json" hidden>
-                <button id="connect">Connect</button>
-                <label id="split-metrics-label">
-                    <input type="checkbox" id="split-metrics">
-                    Split metrics into cards
-                </label>
-                <span id="monitor-information"></span>
-            </div>
         </header>
+
+        <div id="settings">
+            <label>Split metrics into cards <input type="checkbox" id="split-metrics"></label>
+        </div>
 
         <main>
             <dialog id="info-modal">
@@ -80,7 +66,7 @@
 
                 <h2>Usage</h2>
                 <ul>
-                    <li>Pick <strong>Bluetooth</strong> or <strong>USB</strong> from the dropdown.</li>
+                    <li>Choose <strong>Bluetooth</strong> or <strong>USB</strong> under <strong>Source</strong>.</li>
                     <li>For Bluetooth, on the PM5: <strong>More Options</strong> &rarr; <strong>Turn Wireless ON</strong>.
                         For USB, connect the PM5 to your computer.</li>
                     <li>Click <strong>Connect</strong> and pick the PM5 from the browser's device picker.</li>
@@ -90,7 +76,7 @@
 
                 <h2>Mock</h2>
                 <p>
-                Pick <strong>Mock</strong> to try it without hardware. Choose a replay speed, optionally
+                Choose <strong>Mock</strong> under <strong>Source</strong> to try it without hardware. Choose a replay speed, optionally
                 upload a previously recorded workout (a Concept2 Logbook <code>.csv</code> export, or a
                 <code>.json</code> export from <a target="_blank" href="https://github.com/ergarcade/recorder">recorder</a>),
                 and click <strong>Connect</strong>. Leave the file picker empty to replay a bundled demo

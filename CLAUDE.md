@@ -27,13 +27,19 @@ lib/                  reusable, DOM-free protocol/data code
   pm5-hid.js
   pm5-mock.js
   pm5-fields.js
+  pm5-connection.js
+  pm5-signal.js
   mock-data/
     csv-source.js
     events-source.js
     concept2-result-44214428.csv
 ui/                    reusable, DOM-touching widgets (the one exception to lib/'s DOM-free rule)
+  app-shell.js           the whole shared interface; uses the two below
+  app-shell.css
   info-modal.js
   info-modal.css
+  wake-lock.js
+  wake-lock.css
 example/               the demo app (all other DOM-touching code)
   index.html
   app.js
@@ -252,67 +258,49 @@ matters — no module system):
    `<h1>` while `#controls` still gets pushed to the far right. Apps that
    only want the lock behavior without the icon can call
    `initWakeLock(monitor)` directly.
-7. **`example/app.js`** — the only DOM-touching layer in `example/`, and it is
-   **transport-agnostic**. All three classes expose the same interface — public
-   `connect()` / `disconnect()` / `connected()`, lifecycle events
-   `connecting` / `connected` (data = monitor info) / `disconnected`, and a
-   `MESSAGE_EVENTS` list of their data event types — so app.js has no
-   per-transport branching. `connected` data is shown twice. The header line
-   (`setMonitorInfo`, `#monitor-information`) shows only the short keys in
-   `INFO_LABELS`. A "Device" card (`renderDeviceCard`) shows every key that
-   has a `pm5fields` entry, using its label and printable (e.g. HID's
-   `displayUnits` shows "Pace", not 1). It keeps the last `connected` data in
-   `deviceInfo`, so the card is rebuilt when the split-metrics toggle clears
-   the cards. Zero values are shown; only empty ones are hidden. A `<select id="transport">` chooses Bluetooth, USB,
-   Mock (Bluetooth) or Mock (USB), the two Mocks differing only in
-   `emulate` (`buildMock`); on Connect it builds the matching class (`TRANSPORTS` map), wires
-   the lifecycle listeners, calls `connect()`, and on `connected` subscribes
-   `cbMessage` to that transport's `MESSAGE_EVENTS` — read **instance-first,
-   falling back to the static list** (`monitor.MESSAGE_EVENTS ??
-   monitor.constructor.MESSAGE_EVENTS`), since `PM5Mock` sets it per instance
-   while `PM5`/`PM5HID` only have the static. `cbMessage` builds one `.card`
-   per event type (or, with the `#split-metrics` checkbox ticked, one `.card`
-   per data key instead — a display-only regrouping via `getOrCreateCard`, not
-   a protocol distinction; toggling it clears `#notifications` so the next
-   event rebuilds under the new grouping) and one `.field` row per data key
-   (looked up in `pm5fields`, created lazily), skipping keys not in the map.
-   `setField` passes `event.data.ergMachineType` through to every field's
-   `printable` call so pace fields can use it (see `pm5-fields.js` above) —
-   harmless for every other field, which just ignores the extra argument.
+7. **`ui/app-shell.js`** — the interface every product shares (README.md
+   describes its API). Change it here, never in a product. Its parts:
+   `lib/pm5-connection.js` follows one monitor at a time, so a late event from
+   an abandoned attempt can't cancel a new one; `lib/pm5-signal.js` reduces any
+   transport's events to watts, rate, pace, distance and time. Both are
+   DOM-free and tested, as is the exported `readoutText()`.
+   The element ids `#transport`, `#mock-speed`, `#mock-file` and `#connect` are
+   used by `www-ergarcade`'s screenshot script, so keep them. All but
+   `#connect` are in the Source panel: open it (`#source-button`) first.
+   `app-shell.css` is always dark, whatever the page's theme.
+8. **`example/app.js`** — `createAppShell()` handles choosing a transport,
+   connecting and Mock's controls, so this only draws cards, the same way for
+   every transport. A "Device" card (`renderDeviceCard`) shows every key of the
+   `connected` data that has a `pm5fields` entry, using its label and printable
+   (e.g. HID's `displayUnits` shows "Pace", not 1). It keeps that data in
+   `deviceInfo`, so the card is rebuilt when the split-metrics setting clears
+   the cards. Zero values are shown; only empty ones are hidden. The example
+   also offers "Mock USB" (`mockUsb: true`), which differs from Mock only in
+   `emulate`. `cbMessage` builds one `.card` per event type (or, with the
+   `#split-metrics` setting on, one per data key: a display-only regrouping,
+   not a protocol distinction) and one `.field` row per data key (looked up in
+   `pm5fields`, created lazily), skipping keys not in the map. `setField`
+   passes `event.data.ergMachineType` through to every field's `printable` so
+   pace fields can use it (see `pm5-fields.js` above); the others ignore it.
    Clicking a field row toggles `.highlight`. A `forceCurve` value is also
-   drawn as an SVG line in its card (`drawForceCurve`), on a scale that only grows (most points and highest peak since Connect) with a gridline every 50 lbf, so strokes compare at a glance. A `<select id="mock-speed">`
-   (hidden unless Mock is selected) sets the initial `speed` when building
-   `PM5Mock` and calls its `setSpeed()` live on change — the one Mock-specific
-   control, since `setSpeed` isn't part of the shared transport interface.
-   `<input type="file" id="mock-file">` (same visibility rule, disabled while
-   connected like `#transport`) is the other: `TRANSPORTS.mock.build()` reads
-   its selected file and picks `loadEvents` (`.json`, `eventsSource
-   .loadFromFile`) or `loadSamples` (anything else, `csvSource.loadFromFile`)
-   accordingly, falling back to the shipped demo CSV via `loadSamples` when
-   nothing's chosen — so a workout recorded by `ergarcade/recorder` (either
-   export format) can be replayed here.
+   drawn as an SVG line in its card (`drawForceCurve`), on a scale that only
+   grows (most points and highest peak since Connect) with a gridline every
+   50 lbf, so strokes compare at a glance.
 
 `example/index.html` also holds the info dialog (`#info-modal`, native
 `<dialog>`) that `ui/info-modal.js` wires up — no custom modal library.
 
 Styling (`example/style.css`) is a single stylesheet using CSS custom
-properties, with a `prefers-color-scheme: dark` override block for dark mode.
-
-### Wiring up the shared header/info-modal in a new app
-
-Load `ui/info-modal.js`/`ui/info-modal.css`, add a `<dialog id="info-modal">`
-with the app's own description + a "how Mock works" paragraph (`example`'s is
-the reference copy), and call `initInfoModal()` from `DOMContentLoaded`. No
-changes to `ui/info-modal.js` needed — it's generic across apps as long as
-the header has an `<h1>` and the page has one `#info-modal` dialog.
+properties written with `light-dark()`, which follows `color-scheme`; the
+shell's Theme setting changes that.
 
 ### Adding another transport
 
 Implement a class with the shared interface (`connect`/`disconnect`/`connected`,
 the three lifecycle events, `MESSAGE_EVENTS`), add its unique keys to
-`pm5fields`, add a `<script>` tag and an entry to `TRANSPORTS` (plus an
-`<option>`) in `example/index.html`/`example/app.js`. No changes to `cbMessage`
-needed.
+`pm5fields`, and add an entry to `transports` in `ui/app-shell.js` plus a
+`<script>` tag in each page that uses it. No changes to the example's
+`cbMessage` needed.
 
 ### Adding another mock data source
 
@@ -352,9 +340,9 @@ For a full-fidelity source: write a sibling module to
   rejecting — seen when the OS Bluetooth stack still holds a bond/link from a
   previous session (see README.md's "Known issue" note and
   https://github.com/GoogleChrome/samples/issues/668). Without the timeout,
-  `app.js`'s Connect button gets stuck disabled forever with no recovery
-  short of a page reload; the timeout's error message (shown in
-  `#monitor-information` by `app.js`'s `.catch()`) tells the user to check
+  the Connect button gets stuck disabled forever with no recovery
+  short of a page reload; the timeout's error message (shown under the
+  header by `ui/app-shell.js`) tells the user to check
   their OS Bluetooth device list instead.
 - **HID (`pm5-hid.js`)**: CSAFE over HID report ID `0x02` with a 120-byte
   payload. Frames are bounded by `0xf1` (start) / `0xf2` (stop); bytes in

@@ -193,6 +193,75 @@ A future sample source (e.g. the Concept2 Logbook API) would be a sibling
 module to `csv-source.js` producing the same reduced-sample shape — no
 changes to `pm5-mock.js` needed either way.
 
+## The shared interface: `ui/app-shell.js`
+
+Every ergarcade product has the same interface, and this provides it: title,
+info button and wake lock on the left of the header; **Settings**, **Source**
+and **Connect** on the right; live metrics bottom left; frame rate and credits
+bottom right. It also owns connecting, so a product only says what is its own.
+
+```html
+<script src="pm5-base/lib/pm5-ble.js" defer></script>
+<script src="pm5-base/lib/pm5-hid.js" defer></script>
+<script src="pm5-base/lib/pm5-mock.js" defer></script>
+<script src="pm5-base/lib/mock-data/csv-source.js" defer></script>
+<script src="pm5-base/lib/mock-data/events-source.js" defer></script>
+<script src="pm5-base/lib/pm5-fields.js" defer></script>
+<script src="pm5-base/lib/pm5-connection.js" defer></script>
+<script src="pm5-base/lib/pm5-signal.js" defer></script>
+<script src="pm5-base/ui/info-modal.js" defer></script>
+<script src="pm5-base/ui/wake-lock.js" defer></script>
+<script src="pm5-base/ui/app-shell.js" defer></script>
+<script src="app.js" defer></script>
+
+<link rel="stylesheet" href="pm5-base/ui/info-modal.css">
+<link rel="stylesheet" href="pm5-base/ui/wake-lock.css">
+<link rel="stylesheet" href="pm5-base/ui/app-shell.css">
+<link rel="stylesheet" href="style.css">
+```
+
+```html
+<header><h1>Your App</h1></header>
+
+<div id="settings">     <!-- your own settings, one <label> each; optional -->
+    <label>Quality <input type="range" id="quality" min="1" max="5" value="2"> <output for="quality"></output></label>
+</div>
+
+<p id="credit">Map data © ...</p>     <!-- required attributions; optional -->
+
+<dialog id="info-modal">
+    <button data-close aria-label="Close">&times;</button>
+    <p>What your app does, and how Mock works.</p>
+</dialog>
+```
+
+```js
+const shell = createAppShell({
+    name: 'your-app',       // prefix for remembered settings
+    overlay: true,          // one full-window scene: the header floats and fades while rowing
+    readout: true,          // false if the product already shows these numbers itself
+    theme: false,           // true adds light/dark/system; write colours with light-dark()
+    on: {                   // all optional
+        connecting() {}, connected(info) {}, disconnected() {},
+        message(event) {},  // every PM5 event, with .type and .data
+    },
+});
+
+// Remembered between visits. Runs now and on every change; what it returns
+// goes in the <output>.
+shell.setting('quality', n => { setQuality(n); return QUALITY_NAMES[n]; });
+```
+
+From the product's animation loop, call `shell.frame(now)` once per drawn
+frame, which updates the metrics and frame rate, and `shell.stopped()` when the
+loop stops. Without a loop, no frame rate shows. `shell.connected` and
+`shell.signal` (watts, strokeRate, pace, distance, time, `rowing(now)`) can be
+read at any time. `shell.say(text)` shows a message under the header.
+
+`example/` uses it with a theme and no loop; `ergarcade/fireworks` uses it over
+a full-window scene. The two sections below are parts of it, for pages that
+want only those.
+
 ## Shared header UI: `ui/info-modal.js`
 
 Every app built on `pm5-base` uses the same header convention: app name top
@@ -328,11 +397,12 @@ with open('docs/csafe-spec.txt', 'w') as f:
 
 The pure `lib/` modules (field/formatter maps, CSV/JSON parsing, sample
 mapping, and `PM5Mock`'s replay engine itself, driven end-to-end with real
-timers) have node tests, no browser or hardware required. `ui/wake-lock.js`'s
+timers, connection handling and the signal) have node tests, no browser or
+hardware required. So does the readout's text in `ui/app-shell.js`. `ui/wake-lock.js`'s
 connect/disconnect/visibilitychange wiring is also tested this way, against a
 stubbed `navigator`/`document`, and so is `PM5HID`'s listener cleanup on
-disconnect, against a fake HID device — `ui/info-modal.js` is the one DOM-*rendering*
-exception, untested since it needs a real browser:
+disconnect, against a fake HID device — the rest of `ui/` renders
+DOM and is checked in a browser:
 
 ```
 node --test
