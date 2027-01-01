@@ -250,3 +250,43 @@ test('subscribing to force-curve alone also starts the multiplexed stroke data, 
     await m._typeOps.get('multiplexed-information');
     assert.deepEqual(m.stopped.sort(), ['003d', '0080']);
 });
+
+// connect() against a fake device whose link can drop on the first info read.
+async function connectFake(t, { drops }) {
+    const device = new EventTarget();
+    const gatt = device.gatt = {
+        connected: false,
+        connect: async () => { gatt.connected = true; return gatt; },
+        getPrimaryService: async () => {
+            if (drops && gatt.connected) {
+                gatt.connected = false;
+                device.dispatchEvent(new Event('gattserverdisconnected'));
+            }
+            throw new Error('no info service');
+        },
+    };
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator',
+        { value: { bluetooth: { requestDevice: async () => device } }, configurable: true });
+    t.after(() => original ? Object.defineProperty(globalThis, 'navigator', original) : delete globalThis.navigator);
+    t.mock.method(console, 'log', () => {});
+    t.mock.timers.enable({ apis: ['setTimeout'] }); // or the 15s connect timeout holds up the run
+
+    const m = new PM5();
+    const seen = [];
+    for (const type of ['connecting', 'connected', 'disconnected']) m.addEventListener(type, () => seen.push(type));
+    await m.connect();
+    return { m, seen };
+}
+
+test('connect: a link that drops during the info reads is never announced as connected', async t => {
+    const { m, seen } = await connectFake(t, { drops: true });
+    assert.deepEqual(seen, ['connecting', 'disconnected']);
+    assert.equal(m.connected(), false);
+});
+
+test('connect: failed info reads on a live link still connect', async t => {
+    const { m, seen } = await connectFake(t, { drops: false });
+    assert.deepEqual(seen, ['connecting', 'connected']);
+    assert.equal(m.connected(), true);
+});
