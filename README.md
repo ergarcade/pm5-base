@@ -330,7 +330,8 @@ The pure `lib/` modules (field/formatter maps, CSV/JSON parsing, sample
 mapping, and `PM5Mock`'s replay engine itself, driven end-to-end with real
 timers) have node tests, no browser or hardware required. `ui/wake-lock.js`'s
 connect/disconnect/visibilitychange wiring is also tested this way, against a
-stubbed `navigator`/`document` — `ui/info-modal.js` is the one DOM-*rendering*
+stubbed `navigator`/`document`, and so is `PM5HID`'s listener cleanup on
+disconnect, against a fake HID device — `ui/info-modal.js` is the one DOM-*rendering*
 exception, untested since it needs a real browser:
 
 ```
