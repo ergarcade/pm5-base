@@ -45,7 +45,9 @@ monitor.addEventListener('connected',    e  => console.log(e.data)); // monitor 
 monitor.addEventListener('disconnected', () => { /* link dropped */ });
 
 // connect() must be called from a user gesture (click handler) for BLE/HID,
-// since it opens the browser's device picker.
+// since it opens the browser's device picker. It can resolve without a
+// connection (e.g. the link dropped while connecting), so rely on the
+// 'connected' event or monitor.connected(), not on it resolving.
 await monitor.connect();
 
 // MESSAGE_EVENTS lists the data event types this transport emits. PM5/PM5HID
