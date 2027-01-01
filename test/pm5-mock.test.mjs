@@ -161,3 +161,38 @@ test('a recording with force-curve events replays them as they are', () => {
     ];
     assert.deepEqual(new PM5Mock({ events }).MESSAGE_EVENTS, ['stroke', 'force-curve']);
 });
+
+test('disconnect() from a disconnected handler fires no second event', async () => {
+    const monitor = new PM5Mock({ events: [{ t: 0, type: 'workout', data: {} }] });
+    let disconnects = 0;
+    monitor.addEventListener('disconnected', () => { disconnects++; monitor.disconnect(); });
+    for (const want of [1, 2]) { // and again after reconnecting
+        await monitor.connect();
+        monitor.disconnect();
+        assert.equal(disconnects, want);
+    }
+});
+
+test('disconnect() while the data is loading cancels the connection', async () => {
+    const monitor = new PM5Mock({ loadEvents: async () => [{ t: 0, type: 'workout', data: {} }] });
+    const seen = [];
+    for (const type of ['connecting', 'connected', 'disconnected']) monitor.addEventListener(type, () => seen.push(type));
+    const connecting = monitor.connect();
+    monitor.disconnect();
+    await connecting;
+    assert.deepEqual(seen, ['connecting', 'disconnected']);
+    assert.equal(monitor.connected(), false);
+});
+
+for (const [type, want] of [['connected', 0], ['workout', 1]]) {
+    test(`disconnect() from a ${type} handler stops the replay`, async t => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const monitor = new PM5Mock({ events: [0, 10, 20].map(t => ({ t, type: 'workout', data: {} })), loop: true });
+        let received = 0;
+        monitor.addEventListener('workout', () => received++);
+        monitor.addEventListener(type, () => monitor.disconnect());
+        await monitor.connect();
+        for (let i = 0; i < 10; i++) t.mock.timers.tick(10);
+        assert.equal(received, want);
+    });
+}

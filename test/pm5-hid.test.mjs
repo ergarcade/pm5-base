@@ -449,3 +449,40 @@ test('disconnect() without Web HID still fires disconnected', async t => {
     monitor.disconnect();
     assert.equal(disconnects, 1);
 });
+
+test('disconnect() from a disconnected handler fires no second event', async t => {
+    fakeHid(t);
+    const monitor = new PM5HID();
+    let disconnects = 0;
+    monitor.addEventListener('disconnected', () => { disconnects++; monitor.disconnect(); });
+    for (const want of [1, 2]) { // and again after reconnecting
+        await connect(t, monitor);
+        monitor.disconnect();
+        assert.equal(disconnects, want);
+    }
+});
+
+test('disconnect() while the picker is open cancels the connection', async t => {
+    const { device } = fakeHid(t);
+    const monitor = new PM5HID();
+    const seen = [];
+    for (const type of ['connecting', 'connected', 'disconnected']) monitor.addEventListener(type, () => seen.push(type));
+    const connecting = connect(t, monitor);
+    monitor.disconnect();
+    await connecting;
+    assert.deepEqual(seen, ['connecting', 'disconnected']);
+    assert.equal(device.opened, false);
+});
+
+test('disconnect() from a connected handler ends quietly, with no events after', async t => {
+    const { device, hid } = fakeHid(t);
+    const monitor = new PM5HID();
+    let events = 0;
+    monitor.addEventListener('workout', () => events++);
+    monitor.addEventListener('connected', () => monitor.disconnect());
+    await connect(t, monitor); // used to reject with a TypeError
+    device.report();
+    assert.equal(events, 0);
+    assert.equal(monitor.connected(), false);
+    assert.equal(hid.listeners, 0);
+});

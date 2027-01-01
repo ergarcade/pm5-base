@@ -58,7 +58,7 @@ for (const type of events) {
     monitor.addEventListener(type, event => console.log(event.type, event.data));
 }
 
-monitor.disconnect();
+monitor.disconnect();  // does nothing if already disconnected
 monitor.connected();   // → boolean
 ```
 
