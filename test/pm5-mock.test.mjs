@@ -115,7 +115,8 @@ test('_toRawEvents flattens samples into hid-shaped raw events, a workout and a 
     assert.deepEqual(new PM5Mock({ samples, emulate: 'hid' }).MESSAGE_EVENTS, ['workout', 'stroke']);
 });
 
-test('PM5Mock replays samples end-to-end (regression: samples/loadSamples path after the raw-event refactor)', async () => {
+test('PM5Mock replays samples end-to-end (regression: samples/loadSamples path after the raw-event refactor)', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const samples = [
         { t: 1, distance: 5, pace: 150, watts: 100, calPerHour: 600, strokeRate: 24, heartRate: 140 },
         { t: 2, distance: 10, pace: 148, watts: 105, calPerHour: 610, strokeRate: 25, heartRate: 142 },
@@ -127,12 +128,13 @@ test('PM5Mock replays samples end-to-end (regression: samples/loadSamples path a
     for (const type of monitor.MESSAGE_EVENTS) monitor.addEventListener(type, e => received.push(e));
 
     await monitor.connect();
-    await new Promise(resolve => setTimeout(resolve, 100));
+    for (let i = 0; i < 10; i++) t.mock.timers.tick(1); // one event per tick at most
 
     assert.equal(received.length, 6);
 });
 
-test('PM5Mock replays raw `events` verbatim, deriving MESSAGE_EVENTS from what they actually contain', async () => {
+test('PM5Mock replays raw `events` verbatim, deriving MESSAGE_EVENTS from what they actually contain', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const events = [
         { t: 0, type: 'workout', data: { workTime: 1, workDistance: 5 } },
         { t: 5, type: 'stroke', data: { strokeRate: 24 } },
@@ -145,7 +147,7 @@ test('PM5Mock replays raw `events` verbatim, deriving MESSAGE_EVENTS from what t
     for (const type of monitor.MESSAGE_EVENTS) monitor.addEventListener(type, e => received.push(e));
 
     await monitor.connect();
-    await new Promise(resolve => setTimeout(resolve, 50));
+    for (let i = 0; i < 10; i++) t.mock.timers.tick(1); // one event per tick at most
 
     assert.equal(received.length, 3);
     assert.deepEqual(received[0].data, events[0].data);
