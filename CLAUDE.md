@@ -53,7 +53,7 @@ python3 -m http.server 8000
 
 Then visit `http://localhost:8000/example/`.
 
-Automated tests are pure-data checks of the `lib/` modules, runnable under
+Automated tests are mostly pure-data checks of the `lib/` modules, runnable under
 node with no browser or hardware:
 
 ```
@@ -98,7 +98,10 @@ matters — no module system):
    as `workout`, `stroke` and `force-curve` events, and one-off device info (read at connect)
    as the `connected` event's data. Also zero DOM dependencies. Framing,
    parsing and the `HID_DECODERS` table are pure top-level functions, exported
-   for `test/pm5-hid.test.mjs` and the `internal-tools` hid-probe. The polling
+   for `test/pm5-hid.test.mjs` and the `internal-tools` hid-probe. Device
+   listeners are arrow fields that `#handleDisconnect()` removes: the browser
+   returns the same device on reconnecting, so a leaked one repeats every
+   event (pinned by the same test, against a fake device). The polling
    schedule, the firmware quirks seen on real hardware, and what each
    command returned on a working erg are in **`docs/hid.md`**. Read it before touching this
    file. Its `pace` field

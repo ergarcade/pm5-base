@@ -1,4 +1,5 @@
-// Pure-data checks for the HID transport's framing, parsing and decoding.
+// Checks for the HID transport's framing, parsing and decoding, and for its
+// listener cleanup against a fake device.
 // No hardware, no DOM. The "recorded" replies were captured from monitor C
 // over USB with internal-tools' hid-probe. connect*, workout: firmware 169,
 // idle, so every live value is zero; connect1 and connect2 (status 0x11) were
@@ -11,7 +12,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const {
-    hidPaceSeconds, hidBuildFrame, hidParseFrame, hidParseResponse, hidDecode, hidProblem, hidFirstKey, hidEventType, HID_DECODERS,
+    PM5HID, hidPaceSeconds, hidBuildFrame, hidParseFrame, hidParseResponse, hidDecode, hidProblem, hidFirstKey, hidEventType, HID_DECODERS,
     HID_CONNECT_FRAMES, HID_STROKE_FRAME, HID_WORKOUT_FRAME, hidErgNumberFrame, hidForceCurveStep, hidHeldWorkTime,
 } = createRequire(import.meta.url)('../lib/pm5-hid.js');
 
@@ -350,4 +351,101 @@ test('hidHeldWorkTime keeps the time when a Just Row stops, not across workouts'
     assert.equal(hidHeldWorkTime(0, 0, 1), 0);    // nothing to hold yet
     assert.equal(hidHeldWorkTime(37, 2, 1), 2);   // non-zero passes through
     assert.equal(hidHeldWorkTime(37, 0, undefined), 37); // reply cut short before the state: keep it
+});
+
+// An EventTarget that counts its listeners.
+class CountingTarget extends EventTarget {
+    listeners = 0;
+    addEventListener(...args)    { this.listeners++; super.addEventListener(...args); }
+    removeEventListener(...args) { this.listeners--; super.removeEventListener(...args); }
+}
+
+// Never replies to a query; report() sends one workout reply.
+class FakeDevice extends CountingTarget {
+    opened = false;
+    async open()  { this.opened = true; }
+    async close() { this.opened = false; }
+    async sendReport() {}
+    report() {
+        const data = new DataView(Uint8Array.from(hidBuildFrame([bytes(RECORDED.workout)])).buffer);
+        this.dispatchEvent(Object.assign(new Event('inputreport'), { reportId: PM5HID.REPORT_ID, data }));
+    }
+}
+
+function fakeNavigator(t, value) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { value, configurable: true });
+    t.after(() => original ? Object.defineProperty(globalThis, 'navigator', original) : delete globalThis.navigator);
+}
+
+// Like the browser, hands back the same device on every connect.
+function fakeHid(t) {
+    const device = new FakeDevice();
+    const hid = new CountingTarget();
+    hid.requestDevice = async () => [device];
+    fakeNavigator(t, { hid });
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    return { device, hid };
+}
+
+// connect(), skipping the 2 s wait for each unanswered query.
+async function connect(t, monitor) {
+    let done = false;
+    const connecting = monitor.connect().finally(() => { done = true; });
+    while (!done) {
+        await new Promise(setImmediate);
+        if (!done) t.mock.timers.tick(2000);
+    }
+    return connecting;
+}
+
+for (const reuse of [false, true]) {
+    test(`one report gives one event after reconnecting (${reuse ? 'same' : 'new'} PM5HID)`, async t => {
+        const { device, hid } = fakeHid(t);
+        let events = 0;
+        const build = () => {
+            const m = new PM5HID();
+            m.addEventListener('workout', () => events++);
+            return m;
+        };
+        let monitor = build();
+        for (let i = 0; i < 3; i++) {
+            if (i && !reuse) monitor = build();
+            await connect(t, monitor);
+            events = 0;
+            device.report();
+            assert.equal(events, 1, `connection ${i + 1}`);
+            monitor.disconnect();
+            device.report();
+            assert.equal(events, 1, 'no events once disconnected');
+            assert.deepEqual([device.listeners, hid.listeners], [0, 0]);
+        }
+    });
+}
+
+test('unplugging fires disconnected once and leaves no listeners', async t => {
+    const { device, hid } = fakeHid(t);
+    const monitor = new PM5HID();
+    let disconnects = 0;
+    monitor.addEventListener('disconnected', () => disconnects++);
+    await connect(t, monitor);
+
+    const unplug = d => hid.dispatchEvent(Object.assign(new Event('disconnect'), { device: d }));
+    unplug(new FakeDevice()); // some other HID device
+    assert.equal(disconnects, 0);
+    unplug(device);
+    unplug(device);
+    assert.equal(disconnects, 1);
+    assert.equal(monitor.connected(), false);
+    assert.deepEqual([device.listeners, hid.listeners], [0, 0]);
+});
+
+test('disconnect() without Web HID still fires disconnected', async t => {
+    fakeNavigator(t, {}); // Firefox, Safari
+    const monitor = new PM5HID();
+    let disconnects = 0;
+    monitor.addEventListener('disconnected', () => disconnects++);
+    await assert.rejects(monitor.connect());
+    monitor.disconnect();
+    assert.equal(disconnects, 1);
 });
