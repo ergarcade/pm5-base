@@ -410,5 +410,7 @@ DOM and is checked in a browser:
 node --test
 ```
 
+GitHub Actions runs them on every pull request, and again before each deploy.
+
 [Concept2 PM5]: https://www.concept2.com/indoor-rowers/performance-monitors
 [Web Bluetooth]: https://caniuse.com/#feat=web-bluetooth
