@@ -84,8 +84,8 @@ await monitor.setStatusRate(3); // optional: status every 100 ms instead of 500 
 
 The `connected` data has the device info (serial, revisions, model, machine
 type, MTU), whatever the firmware supports. Firmware 172+ also sends
-additional status 3 (operational state, battery, watt-minutes) and a
-logged-workout summary. See [docs/ble.md](docs/ble.md).
+additional status 3 (operational state, watt-minutes; battery has only ever
+read 0) and a logged-workout summary. See [docs/ble.md](docs/ble.md).
 
 **Known issue: reconnecting after a disconnect can hang.** On some
 laptops/OS Bluetooth stacks (reported on Windows, also seen on macOS),
