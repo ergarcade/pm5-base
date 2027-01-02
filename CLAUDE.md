@@ -29,6 +29,7 @@ lib/                  reusable, DOM-free protocol/data code
   pm5-fields.js
   pm5-connection.js
   pm5-signal.js
+  pm5-workout.js        programs a workout over Bluetooth; loaded only by apps that want it
   mock-data/
     csv-source.js
     events-source.js
@@ -350,6 +351,10 @@ For a full-fidelity source: write a sibling module to
   short of a page reload; the timeout's error message (shown under the
   header by `ui/app-shell.js`) tells the user to check
   their OS Bluetooth device list instead.
+- **CSAFE over BLE**: `PM5.csafe()` uses `pm5-hid.js`'s framing globals at call
+  time (kept there, as every product already loads that file). Bluetooth
+  allows the full proprietary command set; USB refuses most of it, workout
+  programming (`lib/pm5-workout.js`) included. See `docs/ble.md`.
 - **HID (`pm5-hid.js`)**: CSAFE over HID report ID `0x02` with a 120-byte
   payload. Frames are bounded by `0xf1` (start) / `0xf2` (stop); bytes in
   `0xf0–0xf3` inside the payload are byte-stuffed, and a single XOR checksum byte

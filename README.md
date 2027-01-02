@@ -82,6 +82,21 @@ await monitor.connect(); // prompts the Bluetooth device picker
 await monitor.setStatusRate(3); // optional: status every 100 ms instead of 500 ms
 ```
 
+`await monitor.csafe([[0x7f, 1, 0xec]])` sends any CSAFE command (here,
+flywheel speed) and resolves with the parsed reply. It needs `pm5-hid.js`
+loaded too.
+
+To program a workout, also load `lib/pm5-workout.js`, after `pm5-hid.js`:
+
+```js
+await programWorkout(monitor, [{ time: 60, rest: 30 }, { distance: 200, rest: 60, pace: 120 }]);
+await programWorkout(monitor, { distance: 5000, split: 1000 }); // or { time: 1200, split: 240 }
+```
+
+Seconds and metres. Without a `split`, a piece gets five equal ones. `pace` is an optional target in seconds per 500 m, for
+intervals only. It throws if the PM5 couldn't take the workout, or one is
+already under way. This is Bluetooth only: the PM5 refuses it over USB.
+
 The `connected` data has the device info (serial, revisions, model, machine
 type, MTU), whatever the firmware supports. Firmware 172+ also sends
 additional status 3 (operational state, watt-minutes; battery has only ever

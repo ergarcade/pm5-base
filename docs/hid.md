@@ -126,12 +126,18 @@ rejection and error value 0.
 - **Firmware 178 behaves the same.** After the PM5 was updated to
   8200-000372-178.069, connect and polling were unchanged, and `--verify`
   showed the same 60 commands rejected while idle.
-- **Most PM gets don't exist on these firmwares.** About 50 PM gets from the
+- **Most PM gets are refused over USB.** About 50 PM gets from the
   spec were rejected through 0x7E and 0x7F and answered empty through 0x1A,
   on all three monitors (firmware 39 and 178; Dec 2026 dumps, see below).
   Each was tried in one phase, whichever suits it: idle, rowing or resting.
-  Their decoders were removed. The list stays in hid-probe's
-  `verify.mjs`, to re-check a new firmware.
+  Their decoders were removed. They aren't missing: 58 of hid-probe's 60
+  (`commands.mjs`) answer over Bluetooth on monitor B (Jan 2027, `docs/ble.md`).
+  The spec's Table 3 gives USB the full proprietary command set only after
+  authenticating with a Concept2 password, and Bluetooth without one.
+- **Workouts can't be programmed over USB**, for what looks like the same
+  reason. On monitor B (Jan 2027) the spec's 2:00/:30 example was rejected
+  through 0x76 ("Code 128-1" on screen) and ignored through 0x1A. Use
+  Bluetooth (`lib/pm5-workout.js`).
 - **Left out:**
   - `GET_CURRENT_WORKOUT_HASH` (0x72): the PM5 drops the whole frame and
     never replies.
@@ -151,7 +157,7 @@ same reply and against each monitor's Bluetooth dump of the same workout.
 | 0xA3 `GET_WORKDISTANCE` | The distance the PM5 shows: **counts down** in a fixed-distance piece, and matches standard 0xA1 otherwise (timed piece, Just Row). ×0.1 m: the 4-byte value holds only whole metres; the 5th byte adds the tenths. Resets each interval, like 0xA1. |
 | 0xCF `GET_RESTTIME` | **Whole seconds**, counting down: 60 at the start of each 1:00 rest (read once per rest, 6 rests). |
 | 0x6B `GET_FORCEPLOTDATA` | Returns the force curve on **all three monitors**, firmware 39 included (BLE has it on C only): 43–47 points per stroke, 16-bit, in lbs, peak ~140 like BLE's peak force. Read after each drive until it answers 0 bytes. The transport reads it every stroke-frame poll, during the drive too: the points arrive as the drive goes (see Polling). |
-| Every other PM get in the spec, except heart rate | No answer on any route on any monitor (above). |
+| Every other PM get in the spec, except heart rate | No answer over USB on any route on any monitor (above). |
 
 Heart rate (0xB6, 0xB7, 0xB8, 0xC3, 0x84, 0xEA) wasn't tried: it needs a
 belt. Its decoders are kept, unsent.

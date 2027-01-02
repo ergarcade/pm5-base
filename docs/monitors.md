@@ -45,6 +45,8 @@ Bluetooth rows checked idle; the rest while rowing an interval workout (#26, Dec
 | USB force curve, `GET_FORCEPLOTDATA` 0x6B via 0x1A | yes | yes | yes |
 | USB `GET_STROKESTATS`, PM work time/distance, rest time | yes | yes | yes |
 | USB other PM gets (all but heart rate) | no | no | no |
+| BLE CSAFE: those PM gets, flywheel speed included (idle) | not tried | yes | not tried |
+| BLE CSAFE: programming a workout (idle) | not tried | yes | not tried |
 
 So the force curve is available on every monitor over USB, but over
 Bluetooth only on C. Details in `docs/hid.md`.

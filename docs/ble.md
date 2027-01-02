@@ -29,6 +29,44 @@ notify: 0 = 1 s, 1 = 500 ms (the PM's default), 2 = 250 ms, 3 = 100 ms.
 `getStatusRate()` reads it back. These aren't part of the shared transport
 interface, so call them as `monitor.setStatusRate?.(3)`.
 
+## CSAFE commands (0x0021, 0x0022)
+
+`monitor.csafe(commands)` writes a CSAFE frame to 0x0021 in pieces of up to
+20 bytes, and joins the reply's notifications on 0x0022. Framing and parsing
+are `pm5-hid.js`'s, so that file must be loaded. Calls queue, one frame in
+flight at a time. It rejects if the PM5 refuses a command, doesn't reply in
+2 s, or disconnects.
+
+Checked on monitor B (firmware 39), idle, Jan 2027, with `tools/ble-csafe`:
+
+- **Bluetooth gives access USB doesn't.** 58 of the 60 PM gets hid-probe lists
+  as refused over USB answer here, through 0x7E (config) or 0x7F (data).
+  Only 0x52 and 0x55 (user ID, user profile) came back empty. Most values
+  were 0, so units and byte order are unchecked. The spec's Table 3 says USB
+  needs a password for these and Bluetooth doesn't.
+- **Flywheel speed (0xEC)** answers through 0x7F and 0x7E, not 0x1A. It read 0
+  with the flywheel still; not yet checked while rowing.
+- **Speed:** a short command takes about 0.2 s, so around 5 a second. A
+  108-byte frame (six writes) took about 1.1 s.
+
+## Programming a workout (`lib/pm5-workout.js`)
+
+`programWorkout(monitor, workout)` sends the spec's "Proprietary CSAFE Workout
+Configuration" frames through wrapper 0x76, ending on the "prepare to row"
+screen. The PM5 acknowledges with the list of command ids it took.
+
+- Monitor B accepted the fixed 2:00/:30 example, a variable 1:00/:30 then
+  200m/1:00, and six variable intervals over two frames (five fill one
+  frame). Its screen showed the right first work period; rests and the
+  interval count don't show until rowed, so they're unchecked.
+- It also accepted target paces (2:00) on intervals, and single pieces with
+  splits (2000m/400m, 20:00/4:00, 500m/100m).
+- **Don't use the no-splits workout types** (2 fixed distance, 4 fixed time).
+  The PM5 accepts them with no error value, then shows "Rowchooser.sdf If you
+  reached this message, then workouttype is invalid! 2" (or 4). So a piece
+  without a `split` gets five equal ones, at least 100 m or 20 s each.
+- The checksums printed in the spec's 2:00/:30, v500m and terminate examples are wrong.
+
 ## Notifications added for #20
 
 | UUID | Event (direct) | Multiplexed id | Firmware |
